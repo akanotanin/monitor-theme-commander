@@ -1,0 +1,195 @@
+/*
+ * COMMANDER · 设计 token（唯一来源）
+ *
+ * 两套皮肤：夜战 night（默认）/ 晨图 paper。所有颜色只在这里定义，
+ * 组件一律用 var(--…) —— 换肤时不需要任何组件知道自己在哪套皮肤里。
+ *
+ * 正文文字（--ink / --ink-2）与标签（--ink-3）都要 ≥ 4.5:1；
+ * `npm run contrast` 会把这份文件解析出来逐对计算。
+ */
+
+:root {
+  /* 字族：拉丁字随包（public/fonts），中文用系统中文字体 */
+  --font-display: "Barlow Condensed", "Oswald", "Arial Narrow", "Impact", sans-serif;
+  --font-mono: "Space Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  --font-ui: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Source Han Sans SC", system-ui, sans-serif;
+  --font-doc: "Songti SC", "STSong", "SimSun", "Noto Serif SC", "Source Han Serif SC", serif;
+
+  /* 版式尺度 */
+  --fs-nano: 10px;
+  --fs-micro: 11px;
+  --fs-label: 12px;
+  --fs-body: 13.5px;
+  --fs-body-lg: 15px;
+  --fs-title: 17px;
+  --fs-h3: 20px;
+  --fs-h2: 26px;
+  --fs-h1: 34px;
+  --fs-display: 44px;
+  --lh-tight: 1.15;
+  --lh-body: 1.6;
+  --tracking-label: 0.16em;
+  --tracking-display: 0.08em;
+
+  /* 间距与圆角：这套设计几乎没有圆角 */
+  --sp-1: 4px;
+  --sp-2: 6px;
+  --sp-3: 8px;
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 20px;
+  --sp-7: 28px;
+  --sp-8: 40px;
+  --r-1: 1px;
+  --r-2: 2px;
+
+  /* 结构尺度 */
+  --rail-h: 62px;
+  --ticker-h: 28px;
+  --log-h: 38px;
+  --nav-h: 52px;
+  --hairline: 1px;
+  --bracket: 9px;
+
+  /* 图层 */
+  --z-map: 1;
+  --z-links: 2;
+  --z-pins: 3;
+  --z-chrome: 4;
+  --z-panel: 20;
+  --z-sheet: 40;
+  --z-modal: 60;
+  --z-toast: 70;
+}
+
+/* ─────────────────────────── 夜战 NIGHT（默认） ─────────────────────────── */
+
+:root,
+:root[data-skin="night"] {
+  color-scheme: dark;
+
+  --bg: #0a0d0a;
+  --bg-deep: #070907;
+  --table: #0d120c;
+  --plate: #111710;
+  --plate-2: #161d14;
+  --plate-3: #1b2418;
+
+  --line: #2b3427;
+  --line-soft: #1d251a;
+  --line-strong: #3d4935;
+
+  --ink: #e9e5d3;
+  --ink-2: #c5c1ac;
+  --ink-3: #9b9883;
+  --ink-inv: #0b0f0a;
+
+  --brass: #d3ac55;
+  --brass-strong: #e7c778;
+  --brass-ink: #14180f;
+  --brass-soft: rgba(211, 172, 85, 0.14);
+
+  --ready: #a3c48f;
+  --ready-soft: rgba(163, 196, 143, 0.16);
+  --warn: #e6b95e;
+  --warn-soft: rgba(230, 185, 94, 0.16);
+  --alert: #ee7a5e;
+  --alert-soft: rgba(238, 122, 94, 0.16);
+  --offline: #a6ab9c;
+  --offline-soft: rgba(166, 171, 156, 0.14);
+
+  --seal: #c9482f;
+  --seal-ink: #f6e8d6;
+
+  /* 沙盘 */
+  --map-ocean: #0a0f0a;
+  --map-land: #1b2417;
+  --map-land-line: #5a6a4d;
+  --map-dot: #4d5c3c;
+  --map-grid: #1e2618;
+  --map-grid-major: #2f3a27;
+  --map-label: #8a947a;
+  --map-glow: rgba(211, 172, 85, 0.05);
+  --map-shadow: rgba(0, 0, 0, 0.55);
+
+  /* 纹理与阴影 */
+  --grain-opacity: 0.05;
+  --vignette: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(0, 0, 0, 0.45) 100%);
+  --plate-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 18px -12px rgba(0, 0, 0, 0.9);
+  --pin-shadow: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+  --focus-ring: 0 0 0 1px var(--bg), 0 0 0 3px var(--brass);
+  --selection: rgba(211, 172, 85, 0.22);
+}
+
+/* ─────────────────────────── 晨图 PAPER（浅色） ─────────────────────────── */
+
+:root[data-skin="paper"] {
+  color-scheme: light;
+
+  --bg: #d9cfb4;
+  --bg-deep: #cec3a6;
+  --table: #e7dcc2;
+  --plate: #f3ead3;
+  --plate-2: #ece0c4;
+  --plate-3: #e5d8b9;
+
+  --line: #b9a986;
+  --line-soft: #d3c6a8;
+  --line-strong: #8f7f5c;
+
+  --ink: #241f15;
+  --ink-2: #4b4432;
+  /* 纸色皮肤的小字与状态词按 4.5:1 压暗过（npm run contrast 门禁），色相不动 */
+  --ink-3: #5f5846;
+  --ink-inv: #f7efdb;
+
+  --brass: #6f551e;
+  --brass-strong: #5a4517;
+  --brass-ink: #f7efdb;
+  --brass-soft: rgba(111, 85, 30, 0.12);
+
+  --ready: #39613f;
+  --ready-soft: rgba(57, 97, 63, 0.12);
+  --warn: #7a5010;
+  --warn-soft: rgba(122, 80, 16, 0.13);
+  --alert: #9c3220;
+  --alert-soft: rgba(156, 50, 32, 0.12);
+  --offline: #5d584c;
+  --offline-soft: rgba(93, 88, 76, 0.12);
+
+  --seal: #a33422;
+  --seal-ink: #f6ecd8;
+
+  /* 沙盘：晨图是真实的纸质地图 */
+  --map-ocean: #f6eed9;
+  --map-land: #e3d7b9;
+  --map-land-line: #a08f68;
+  --map-dot: #c2b48f;
+  --map-grid: #d8caa9;
+  --map-grid-major: #c6b795;
+  --map-label: #83785e;
+  --map-glow: rgba(255, 252, 240, 0.5);
+  --map-shadow: rgba(90, 74, 45, 0.2);
+
+  --grain-opacity: 0.14;
+  --vignette: radial-gradient(120% 90% at 50% 0%, transparent 45%, rgba(120, 100, 62, 0.14) 100%);
+  --plate-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 6px 16px -12px rgba(80, 64, 34, 0.5);
+  --pin-shadow: drop-shadow(0 1px 2px rgba(60, 46, 20, 0.35));
+  --focus-ring: 0 0 0 1px var(--bg), 0 0 0 3px var(--brass);
+  --selection: rgba(125, 95, 34, 0.18);
+}
+
+/* 减少动效：系统偏好；设置里的 motion=calm 由 App 打上 data-motion="calm" */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --motion: 0;
+  }
+}
+
+:root[data-motion="calm"] {
+  --motion: 0;
+}
+
+:root:not([data-motion="calm"]) {
+  --motion: 1;
+}

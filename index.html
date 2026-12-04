@@ -1,46 +1,60 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <!-- viewport-fit=cover lets us use env(safe-area-inset-*) for the notch / home-indicator. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Monitor Commander</title>
-    <meta name="description" content="Monitor Commander — a monitoring theme for the Monitor probe.">
+    <title>Commander</title>
+    <meta
+      name="description"
+      content="COMMANDER · 战情指挥所 —— 极简探针（Monitor）的世界沙盘主题：阵地图钉、点名、值更日志、编成/花名册/战报与单机档案。"
+    />
 
-    <!-- ── PWA / favicons ──────────────────────────────────────────────
-         theme-color is overwritten at runtime by useTheme to match the
-         current visual theme (lumina/clean → light, deepspace → dark);
-         the static value is the deepspace background as a sensible
-         pre-hydration default. -->
-    <!-- 站点图标：hub 1.4.0 起由面板「设置 → 站点图标」管 —— 站长设了之后这两条路径都由
-         hub 回答（它还会给地址带上内容版本号）；没设时按同名文件回落到主题自带的
-         public/favicon.svg 与 public/apple-touch-icon.png（外加 -precomposed 一份）。
-         主题运行时不再改写 <link>。favicon.ico 不放 <link>：老客户端/书签管理器会直接
-         来要 /favicon.ico，hub 同样提供这条路径（目录里挂着同名文件）。 -->
-    <link rel="icon" href="/favicon.svg" />
+    <!-- 站点图标：hub 1.4.0 起由面板「设置 → 站点图标」统一管；主题自带同名四件套兜底。
+         hub 在设了图标后会给路径带版本号，主题运行时不要改写 <link>。 -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0a0e14" />
+    <meta name="theme-color" content="#0a0d0a" id="theme-color" />
     <meta name="color-scheme" content="dark light" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Monitor" />
     <meta name="format-detection" content="telephone=no" />
 
-    <!--
-      Display/UI fonts (Orbitron + IBM Plex Sans) are self-hosted under
-      /fonts so the theme keeps working offline and on networks where
-      font CDNs are unreachable. The stylesheet is tiny and local, so it
-      loads on the critical path without any media-swap trick.
-    -->
     <link rel="stylesheet" href="/fonts/fonts.css" />
-    <!-- Country flags ship as bundled SVGs (flag-icons): Windows has no emoji
-         flag glyphs and degrades 🇯🇵 to the bare letters "JP", so flag emoji
-         are never rendered directly. -->
-    <link rel="stylesheet" href="/vendor/flag-icons.min.css" />
+
+    <!--
+      首帧脚本（必须先于样式表生效之后、React 之前跑）：
+       1) 挂上上次的皮肤，避免先亮一帧黑再变纸白（反之亦然）；
+       2) 用缓存的站名先把标签页标题填上，避免「Commander → 站名」的跳变。
+      CSP 可能挡内联脚本 —— 所以外面还有一条 async 的 /title-probe.js 兜底，
+      React 挂载后由 window.__commanderTitleOwned 接管。
+    -->
+    <script>
+      ;(function () {
+        var root = document.documentElement
+        try {
+          var saved = localStorage.getItem("commander.skin")
+          var skin = saved === "paper" || saved === "night" ? saved : "night"
+          root.setAttribute("data-skin", skin)
+          root.style.colorScheme = skin === "paper" ? "light" : "dark"
+          var meta = document.getElementById("theme-color")
+          if (meta) meta.setAttribute("content", skin === "paper" ? "#d9cfb4" : "#0a0d0a")
+        } catch (e) {
+          root.setAttribute("data-skin", "night")
+        }
+        try {
+          var name = localStorage.getItem("commander.site")
+          if (name) document.title = name + " · COMMANDER"
+        } catch (e) {
+          /* localStorage 被禁：标题交给 React */
+        }
+      })()
+    </script>
+    <script async src="/title-probe.js"></script>
   </head>
   <body>
+    <a class="skip-link" href="#main">跳到主要内容</a>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

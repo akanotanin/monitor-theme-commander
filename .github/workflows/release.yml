@@ -1,49 +1,85 @@
-name: Package theme
+name: Release
 
+# 打 tag 触发：tag 必须是 X.Y.Z（也接受 vX.Y.Z 前缀），否则直接失败，
+# 防止把 2.0、release-2.0.0 这类 tag 发成「看起来能装」的主题包。
 on:
   push:
     tags:
-      - '*'
+      - "v*"
+      - "[0-9]*"
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: ${{ github.ref_type == 'tag' }}
+    name: 校验 → 打包 → 发布
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: pnpm
-      - name: Check tag and theme version
-        env:
-          TAG: ${{ github.ref_name }}
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # 发布前一切门禁必须绿（smoke 用 ubuntu-latest 自带的 Chrome）。
+      - name: Verify
+        run: npm run verify
+
+      - name: Validate tag and resolve release notes
+        id: meta
         run: |
-          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Tag must have the format x.x.x: $TAG" >&2
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag 必须是 X.Y.Z（或 vX.Y.Z），当前是 ${tag}"
             exit 1
           fi
-          node -e '
-            const fs = require("node:fs");
-            const tag = process.env.TAG;
-            for (const file of ["theme.json", "package.json"]) {
-              const version = JSON.parse(fs.readFileSync(file, "utf8")).version;
-              if (version !== tag) throw new Error(`${file} version ${version} does not match tag ${tag}`);
-            }
-          '
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm package
-      - name: Publish GitHub Release
+          notes=""
+          for candidate in "RELEASE_NOTES-${version}.md" "RELEASE_NOTES-${tag}.md"; do
+            if [[ -f "$candidate" ]]; then
+              notes="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$notes" ]]; then
+            echo "::error::缺少发布说明 RELEASE_NOTES-${version}.md（tag=${tag}）"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "notes=${notes}" >> "$GITHUB_OUTPUT"
+          echo "发布 $tag（版本 $version），说明文件 $notes"
+
+      # npm run package = build + check + budget + scripts/package.mjs
+      # → release/theme.tar.gz（确定性 ustar+gzip）与 release/theme.tar.gz.sha256
+      - name: Package
+        run: npm run package
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: commander-${{ steps.meta.outputs.version }}
+          path: |
+            release/theme.tar.gz
+            release/theme.tar.gz.sha256
+          if-no-files-found: error
+
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" release/theme.tar.gz release/*.tar.gz.sha256 --verify-tag --title "$TAG" --generate-notes
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.meta.outputs.tag }}" \
+            --title "COMMANDER ${{ steps.meta.outputs.tag }}" \
+            --notes-file "${{ steps.meta.outputs.notes }}" \
+            release/theme.tar.gz \
+            release/theme.tar.gz.sha256

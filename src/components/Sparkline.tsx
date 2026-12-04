@@ -1,99 +1,72 @@
-import { useId, useMemo, memo } from 'react';
+/**
+ * 迷你走势线：卡片、悬停卡、值更摘要用。不画坐标轴，只给形状。
+ * 数据里的 null 会断开线段（没有读数的地方不能连成一条假趋势）。
+ */
+import { useId } from "react"
+import { cx } from "../lib/cx.ts"
+import type { SealTone } from "./Seal.tsx"
 
-interface SparklineProps {
-  data: number[];
-  width?: number;
-  height?: number;
-  color?: string;
-  className?: string;
+export interface SparklineProps {
+  /** 按时间从旧到新。 */
+  values: Array<number | null>
+  height?: number
+  tone?: SealTone | "ready" | "warn" | "alert" | "offline"
+  /** 画一条淡淡的面积。 */
+  area?: boolean
+  className?: string
+  /** 读屏文案（默认不播报）。 */
+  label?: string
 }
 
-/**
- * Tiny, dependency-free sparkline. Renders a single SVG <path> + a gradient
- * fill + a leading dot at the latest sample.
- *
- * Why not Recharts: Recharts is a fully reactive chart engine — overkill for
- * a 64×18px polyline that ships once per node card. Replacing it with a hand
- * rolled path drops ~150 React elements per dashboard render and removes the
- * runtime cost of Area / YAxis / domain calculation for a graph that has no
- * axes, no tooltip, and no zoom.
- */
-export const Sparkline = memo(function Sparkline({
-  data,
-  width = 64,
-  height = 20,
-  color = 'var(--color-primary)',
-  className,
-}: SparklineProps) {
-  const gradId = useId();
-
-  const { linePath, areaPath, lastX, lastY } = useMemo(() => {
-    if (!data || data.length < 2) {
-      return { linePath: '', areaPath: '', lastX: 0, lastY: 0 };
+export function Sparkline({ values, height = 26, tone = "brass", area, className, label }: SparklineProps) {
+  const id = useId().replace(/[:]/g, "")
+  const width = 100
+  const points: Array<[number, number]> = []
+  let min = Infinity
+  let max = -Infinity
+  for (const value of values) {
+    if (value == null || !Number.isFinite(value)) continue
+    if (value < min) min = value
+    if (value > max) max = value
+  }
+  const span = max - min || 1
+  let index = 0
+  const step = values.length > 1 ? width / (values.length - 1) : width
+  for (const value of values) {
+    if (value == null || !Number.isFinite(value)) {
+      index += 1
+      continue
     }
-    // Margins mirror the Recharts version so the visual stays identical.
-    const padTop = 3;
-    const padBottom = 3;
-    const padLeft = 2;
-    const padRight = 4;
-    const w = Math.max(0, width - padLeft - padRight);
-    const h = Math.max(0, height - padTop - padBottom);
-
-    let min = Infinity;
-    let max = -Infinity;
-    for (let i = 0; i < data.length; i++) {
-      const v = data[i];
-      if (v < min) min = v;
-      if (v > max) max = v;
-    }
-    const range = max - min || 1;
-    const stepX = data.length > 1 ? w / (data.length - 1) : 0;
-
-    let line = '';
-    let area = '';
-    let lx = padLeft;
-    let ly = padTop + h;
-    for (let i = 0; i < data.length; i++) {
-      const x = padLeft + i * stepX;
-      const y = padTop + h - ((data[i] - min) / range) * h;
-      line += (i === 0 ? 'M' : 'L') + x.toFixed(2) + ',' + y.toFixed(2) + ' ';
-      lx = x;
-      ly = y;
-    }
-    // Close area down to the baseline for the gradient fill.
-    area = line + `L${lx.toFixed(2)},${(padTop + h).toFixed(2)} L${padLeft.toFixed(2)},${(padTop + h).toFixed(2)} Z`;
-    return { linePath: line, areaPath: area, lastX: lx, lastY: ly };
-  }, [data, width, height]);
-
-  if (!data || data.length < 2) return null;
+    const x = index * step
+    const y = height - 2 - ((value - min) / span) * (height - 4)
+    points.push([x, y])
+    index += 1
+  }
+  const line = points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ")
+  const areaPath = points.length > 1 ? `${line} L${points[points.length - 1][0].toFixed(1)} ${height} L${points[0][0].toFixed(1)} ${height} Z` : ""
 
   return (
-    <div className={`sparkline-container ${className ?? ''}`} style={{ width, height }}>
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        aria-hidden
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity={0.3} />
-            <stop offset="100%" stopColor={color} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx={lastX} cy={lastY} r={5} fill={color} opacity={0.3} className="sparkline-dot-glow" />
-        <circle cx={lastX} cy={lastY} r={2} fill={color} className="sparkline-dot-svg" />
-      </svg>
-    </div>
-  );
-});
+    <svg
+      className={cx("sparkline", className)}
+      data-tone={tone}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      {area && areaPath ? (
+        <>
+          <defs>
+            <linearGradient id={`spark-${id}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={areaPath} fill={`url(#spark-${id})`} stroke="none" />
+        </>
+      ) : null}
+      <path className="sparkline-line" d={line} fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  )
+}

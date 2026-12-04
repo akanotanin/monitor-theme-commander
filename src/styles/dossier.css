@@ -1,0 +1,511 @@
+/*
+ * 单机档案（DOSSIER）的文书式排版（owner: views agent）。
+ *
+ * 结构：Sheet 右侧抽屉（手机全屏）→ 抬头 / 六节文书 / 底部动作。
+ * 规则：宋体只用在档案标题、呼号、备注批注与印章；正文两列「左标签右值」，
+ * 1px 横线分节；没有卡片阴影、没有大圆角、颜色全部来自 tokens.css。
+ */
+
+/* ─────────────────────────────── 抽屉骨架 ─────────────────────────────── */
+
+.dossier-sheet {
+  background: var(--plate);
+}
+
+.dossier-sheet .sheet-close {
+  background: var(--plate-2);
+}
+
+.dossier {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ─────────────────────────────── 抬头 ─────────────────────────────── */
+
+.dossier-head {
+  flex: none;
+  padding: 14px 48px 11px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--plate-2);
+}
+
+.dossier-head-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.dossier-head-line .kicker {
+  color: var(--brass);
+  letter-spacing: 0.22em;
+}
+
+.dossier-id {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+}
+
+.dossier-title {
+  margin-top: 3px;
+  font-family: var(--font-doc);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.2em;
+  color: var(--ink);
+}
+
+/* ─────────────────────────────── 正文 ─────────────────────────────── */
+
+.dossier-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.doc-section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.doc-section:last-child {
+  border-bottom: 0;
+}
+
+.doc-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.doc-section-head .kicker {
+  color: var(--brass);
+  letter-spacing: 0.16em;
+}
+
+.doc-section-title {
+  font-family: var(--font-doc);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+}
+
+.doc-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  margin: 0;
+  padding: 0;
+}
+
+.doc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.doc-row dt {
+  flex: none;
+  width: 5.6em;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.doc-row dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* 身份 */
+.dossier-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dossier-identity-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dossier-name {
+  font-family: var(--font-doc);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.dossier-identity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+}
+
+.dossier-sep {
+  color: var(--ink-3);
+}
+
+.dossier-group {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.dossier-reason {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.dossier-identity-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.dossier-identity-status {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+
+.dossier-identity-status[data-status="ready"] {
+  color: var(--ready);
+}
+
+.dossier-identity-status[data-status="attention"] {
+  color: var(--warn);
+}
+
+.dossier-identity-status[data-status="critical"] {
+  color: var(--alert);
+}
+
+.dossier-identity-status[data-status="offline"] {
+  color: var(--offline);
+}
+
+/* 实时读数 */
+.dossier-live {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.dossier-meters {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+  min-width: 0;
+}
+
+.dossier-rate-track {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
+
+.dossier-rate-track i {
+  display: block;
+  height: 100%;
+}
+
+.dossier-live-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.dossier-live-side p {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.dossier-live-side .kicker {
+  color: var(--brass);
+}
+
+.dossier-live-ready {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.dossier-live-sub {
+  max-width: 12ch;
+  line-height: 1.5;
+  color: var(--ink-3) !important;
+}
+
+/* ─────────────────────────────── 历史曲线 ─────────────────────────────── */
+
+.dossier-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 9px;
+}
+
+.range-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.range-tabs .chip {
+  height: 28px;
+  min-height: 28px;
+}
+
+.dossier-range .kicker {
+  color: var(--ink-3);
+}
+
+.dossier-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dossier-chart-block {
+  min-width: 0;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--line);
+  background: var(--plate-2);
+}
+
+.dossier-chart-wide {
+  grid-column: 1 / -1;
+}
+
+.dossier-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.dossier-chart-head .label {
+  color: var(--ink-2);
+}
+
+.dossier-chart-hint {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dossier-chart-state {
+  min-width: 0;
+}
+
+.dossier-chart-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 22px 14px;
+  border: 1px dashed var(--line);
+  text-align: center;
+}
+
+.dossier-chart-error[data-testid="dossier-chart"] {
+  grid-column: 1 / -1;
+}
+
+.dossier-chart-error p {
+  font-family: var(--font-doc);
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+}
+
+.dossier-chart-error-hint {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+/* ─────────────────────────────── 备注 / 账单 ─────────────────────────────── */
+
+.dossier-note-rule {
+  height: 1px;
+  margin-bottom: 10px;
+  background: var(--line-soft);
+}
+
+.dossier-note {
+  padding: 3px 0 3px 12px;
+  border-left: 2px solid var(--brass);
+  background: color-mix(in srgb, var(--brass-soft) 60%, transparent);
+  font-family: var(--font-doc);
+  font-size: 14px;
+  line-height: 1.9;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.dossier-empty {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.dossier-note-internal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.dossier-note-internal .kicker {
+  color: var(--seal);
+}
+
+.dossier-note-internal .dossier-note {
+  border-left-color: var(--seal);
+  background: color-mix(in srgb, var(--alert-soft) 55%, transparent);
+}
+
+/* ─────────────────────────────── 底部动作 ─────────────────────────────── */
+
+.dossier-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--plate-2);
+}
+
+.dossier-foot .btn:last-child {
+  margin-left: auto;
+}
+
+/* ─────────────────────────────── 响应式 ─────────────────────────────── */
+
+/* 手机：档案全屏（Sheet 默认 94vw，这里拉满并去掉右边框） */
+@media (max-width: 620px) {
+  .dossier-sheet.sheet-right {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .dossier-head {
+    padding: 12px 42px 9px 12px;
+  }
+
+  .dossier-title {
+    font-size: 20px;
+    letter-spacing: 0.16em;
+  }
+
+  .dossier-body {
+    padding: 0 12px 14px;
+  }
+
+  .dossier-name {
+    font-size: 24px;
+  }
+
+  .doc-list {
+    grid-template-columns: 1fr;
+  }
+
+  .dossier-live {
+    flex-direction: column;
+  }
+
+  .dossier-live-side {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .dossier-live-sub {
+    max-width: none;
+    text-align: left;
+  }
+
+  .dossier-charts {
+    grid-template-columns: 1fr;
+  }
+
+  .dossier-foot {
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dossier-foot .btn {
+    height: 34px;
+  }
+}
+
+@media (max-width: 400px) {
+  .dossier-identity {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .doc-row {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .doc-row dt {
+    width: 4.6em;
+  }
+}
+
+/* 克制动效：档案里本来就没有入场/描线动画，保留属性以便后续拱门 */
+.dossier[data-motion="calm"] .chart-skeleton-line {
+  animation: none;
+}

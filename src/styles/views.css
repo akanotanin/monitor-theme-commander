@@ -1,0 +1,1701 @@
+/*
+ * 编成 / 花名册 / 战报 三个视图 + 自绘图表的样式（owner: views agent）。
+ *
+ * 结构与设计见 DESIGN.md §4.2–§4.4；共用 components.css 的 meter / ring / seal / chip，
+ * 颜色只用 tokens.css 的变量：1px 线、≤2px 圆角、无卡片阴影、无蓝紫渐变。
+ * 图表（.chart-* / .hbar / .stack-* / .bar-row-*）也在这里，因为战报是它们的主场；
+ * 档案里的细微差异写在 dossier.css。
+ */
+
+/* ─────────────────────────────── 视图通用 ─────────────────────────────── */
+
+.view-frame {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.view-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.view-hint {
+  flex: none;
+  padding: 8px 2px 2px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  line-height: 1.7;
+}
+
+/* 顶栏筛选条：触控目标 ≥ 28px（chip 原高 27，这里补 1px） */
+.view-toolbar .chip {
+  height: 28px;
+}
+
+.view-toolbar .field {
+  height: 28px;
+}
+
+.view-alert-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ─────────────────────────────── 02 编成 OOB ─────────────────────────────── */
+
+.oob-scroll {
+  padding-bottom: 4px;
+}
+
+.oob-group {
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  background: var(--plate);
+}
+
+.oob-group:last-of-type {
+  margin-bottom: 0;
+}
+
+.oob-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--plate-2);
+}
+
+.oob-group-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.oob-group-title .kicker {
+  color: var(--brass);
+}
+
+.oob-group-title h3 {
+  font-family: var(--font-doc);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oob-group-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.oob-group-stats div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.oob-group-stats dt {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.oob-group-stats dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.oob-group-stats dd[data-tone="alert"] {
+  color: var(--alert);
+}
+
+.oob-group-stats dd[data-tone="ready"] {
+  color: var(--ready);
+}
+
+.oob-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+
+/* 1440 宽下 6 张卡正好排满一行；1024 ～ 1279 用 4 列 —— 避免「一张卡 + 半屏空」 */
+@media (min-width: 1280px) {
+  .oob-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1279px) {
+  .oob-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* 卡片：状态色条在左边缘，危急/失联另加左上角小旗 */
+.oob-card {
+  --status-color: var(--ink-3);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 11px 9px 13px;
+  border: 1px solid var(--line);
+  background: var(--plate-2);
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.oob-card:hover {
+  border-color: var(--line-strong);
+  background: var(--plate-3);
+}
+
+.oob-card[data-selected="true"] {
+  border-color: var(--brass);
+  background: var(--plate-3);
+  box-shadow: inset 0 0 0 1px var(--brass);
+}
+
+.oob-card:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.oob-card[data-status="ready"],
+.roster-row[data-status="ready"],
+.roster-mini-track i[data-status="ready"] {
+  --status-color: var(--ready);
+}
+
+.oob-card[data-status="attention"],
+.roster-row[data-status="attention"],
+.roster-mini-track i[data-status="attention"] {
+  --status-color: var(--warn);
+}
+
+.oob-card[data-status="critical"],
+.roster-row[data-status="critical"],
+.roster-mini-track i[data-status="critical"] {
+  --status-color: var(--alert);
+}
+
+.oob-card[data-status="offline"],
+.roster-row[data-status="offline"],
+.roster-mini-track i[data-status="offline"] {
+  --status-color: var(--offline);
+}
+
+.oob-card-rule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--status-color);
+}
+
+.oob-flag {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: -10px 0 -3px -13px;
+  padding: 2px 7px 2px 6px;
+  background: var(--status-color);
+  color: var(--ink-inv);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+}
+
+.oob-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.oob-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.oob-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oob-code {
+  flex: none;
+  font-size: 9px;
+  color: var(--ink-3);
+}
+
+.oob-readout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.oob-meters {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oob-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 7px 0 0;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+}
+
+.oob-facts li {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.oob-facts span {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.oob-facts strong {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oob-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.oob-card-readiness {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.btn.oob-archive {
+  height: 30px;
+  margin-left: auto;
+  padding-inline: 9px;
+}
+
+/* ─────────────────────────────── 03 花名册 ROSTER ─────────────────────────────── */
+
+.roster-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--plate);
+  overflow: hidden;
+}
+
+.roster-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.roster-table {
+  width: 100%;
+  min-width: 1180px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.roster-th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--plate-2);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.roster-th + .roster-th {
+  border-left: 1px solid var(--line-soft);
+}
+
+.roster-sort-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.roster-sort-button:hover {
+  color: var(--brass);
+}
+
+.roster-sort-button.is-active {
+  color: var(--brass);
+}
+
+.roster-th-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.roster-th-latin {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+}
+
+.roster-sort-button.is-active .roster-th-latin {
+  color: var(--brass);
+  opacity: 0.8;
+}
+
+.roster-sort-mark {
+  margin-left: auto;
+  font-size: 8px;
+  line-height: 1;
+  color: var(--ink-3);
+}
+
+.roster-sort-button.is-active .roster-sort-mark {
+  color: var(--brass);
+}
+
+.roster-th-num .roster-sort-button {
+  justify-content: flex-end;
+}
+
+.roster-th-num .roster-sort-mark {
+  margin-left: 4px;
+}
+
+.roster-td {
+  height: 36px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--plate);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.roster-td + .roster-td {
+  border-left: 1px solid var(--line-soft);
+}
+
+.roster-row {
+  cursor: pointer;
+  outline: none;
+}
+
+.roster-row .roster-td:first-child {
+  box-shadow: inset 2px 0 0 var(--status-color);
+}
+
+.roster-row:hover .roster-td {
+  background: var(--plate-2);
+}
+
+.roster-row:focus-visible .roster-td {
+  background: var(--brass-soft);
+  box-shadow: inset 0 1px 0 var(--brass), inset 0 -1px 0 var(--brass);
+}
+
+.roster-row:focus-visible .roster-td:first-child {
+  box-shadow: inset 2px 0 0 var(--status-color), inset 0 1px 0 var(--brass), inset 0 -1px 0 var(--brass);
+}
+
+.roster-td-num {
+  text-align: right;
+}
+
+.roster-td-num > * {
+  display: inline-block;
+}
+
+.roster-callsign {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.roster-muted {
+  color: var(--ink-3);
+}
+
+.roster-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.roster-num[data-tone="alert"] {
+  color: var(--alert);
+}
+
+.roster-num[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.roster-num[data-tone="ready"] {
+  color: var(--ready);
+}
+
+.roster-num[data-tone="offline"] {
+  color: var(--offline);
+}
+
+.roster-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.roster-mini-track {
+  display: inline-block;
+  width: 34px;
+  height: 3px;
+  flex: none;
+  background: var(--line-soft);
+  vertical-align: middle;
+}
+
+.roster-mini-track i {
+  display: block;
+  height: 100%;
+  background: var(--status-color);
+  opacity: 0.8;
+}
+
+.roster-ready {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.roster-ready[data-status="critical"] {
+  color: var(--alert);
+}
+
+.roster-ready[data-status="attention"] {
+  color: var(--warn);
+}
+
+.roster-ready[data-status="offline"] {
+  color: var(--offline);
+}
+
+.roster-overdue {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--seal);
+}
+
+/* ─────────────────────────────── 04 战报 SITREP ─────────────────────────────── */
+
+.sitrep-scroll {
+  padding-bottom: 4px;
+}
+
+.sitrep-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.plate {
+  grid-column: span 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--plate);
+}
+
+.plate-hero {
+  grid-column: span 4;
+}
+
+.plate-rate {
+  grid-column: span 8;
+}
+
+.plate-load,
+.plate-groups,
+.plate-traffic {
+  grid-column: span 4;
+}
+
+.plate-expiry,
+.plate-log {
+  grid-column: span 6;
+}
+
+.plate-link {
+  grid-column: span 12;
+}
+
+/* 入场：仅完整动效时；克制模式下不做任何抬升/淡入 */
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.plate {
+  animation: plate-in 200ms ease-out both;
+}
+
+:root[data-motion="calm"] .plate,
+.sitrep-view[data-motion="calm"] .plate {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate {
+    animation: none;
+  }
+}
+
+.plate-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px 5px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.plate-head-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plate-head-title .kicker {
+  color: var(--brass);
+  letter-spacing: 0.18em;
+}
+
+.plate-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.plate-meta {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.plate-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px 8px;
+}
+
+.plate-hint {
+  padding: 0 10px 7px;
+  font-size: 9.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+/* 战备卷宗（span 4：印章 + 一句战况 + 四数 + 全境读数） */
+.hero-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-seal {
+  flex: none;
+}
+
+.hero-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hero-summary {
+  font-family: var(--font-doc);
+  font-size: 12.5px;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.hero-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hero-count {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 7px;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+
+.hero-count:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.hero-count strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.hero-count span {
+  overflow: hidden;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-count[data-tone="ready"] strong {
+  color: var(--ready);
+}
+
+.hero-count[data-tone="warn"] strong {
+  color: var(--warn);
+}
+
+.hero-count[data-tone="alert"] strong {
+  color: var(--alert);
+}
+
+.hero-count[data-tone="offline"] strong {
+  color: var(--offline);
+}
+
+/* 全境读数：填住卷宗的空档，也让「全境」真的有一组汇总数字 */
+.hero-extra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 18px;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+}
+
+.hero-extra li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hero-extra span {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.hero-extra strong {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* 机群速率：样本 < 8 时只给当前值与积累进度，不画半截面积图 */
+.rate-pending {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 150px;
+  padding: 6px 2px;
+}
+
+.rate-pending-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rate-pending-main .kicker {
+  color: var(--ink-3);
+}
+
+.rate-pending-main strong {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.rate-pending-sub {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.rate-pending-hint {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.rate-pending-bar {
+  height: 3px;
+  background: var(--line-soft);
+}
+
+.rate-pending-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ready);
+}
+
+/* 到期预警 */
+.expiry-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.expiry-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.expiry-row:last-child {
+  border-bottom: 0;
+}
+
+.expiry-open {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 0;
+  text-align: left;
+}
+
+.expiry-open:hover .expiry-name {
+  color: var(--brass);
+}
+
+.expiry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expiry-date {
+  flex: none;
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.expiry-days {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.expiry-days[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.expiry-days[data-tone="alert"] {
+  color: var(--alert);
+}
+
+/* 值更记录 */
+/* 值更记录：12 条两列按行铺开（左→右即时间顺序），row 高度压到 ~18px，三行版式里放得下 */
+.sitrep-log {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sitrep-log-row {
+  display: grid;
+  grid-template-columns: 56px 32px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.sitrep-log-row:last-child {
+  border-bottom: 0;
+}
+
+.sitrep-log-time {
+  font-size: 9px;
+  color: var(--ink-3);
+}
+
+.sitrep-log-kind {
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  line-height: 13px;
+  color: var(--ink-3);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sitrep-log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sitrep-log-row[data-tone="alert"] .sitrep-log-kind {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+
+.sitrep-log-row[data-tone="alert"] .sitrep-log-text {
+  color: var(--alert);
+}
+
+.sitrep-log-row[data-tone="warn"] .sitrep-log-kind {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.sitrep-log-row[data-tone="ready"] .sitrep-log-kind {
+  border-color: var(--ready);
+  color: var(--ready);
+}
+
+.sitrep-log-row[data-tone="brass"] .sitrep-log-kind {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+
+/* 联络损耗 */
+.link-loss {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 26px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-loss-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.link-loss-node {
+  flex: none;
+  width: 96px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-loss-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.link-loss-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--ink-2);
+}
+
+.link-loss-name {
+  color: var(--ink-3);
+}
+
+.link-loss-line .tnum {
+  font-family: var(--font-mono);
+}
+
+.link-loss-tag {
+  color: var(--ink-3);
+}
+
+.link-loss-status {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+/* ─────────────────────────────── 图表构件 ─────────────────────────────── */
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 12px;
+  margin: 0;
+  padding: 6px 10px 0;
+  list-style: none;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.chart-swatch {
+  width: 12px;
+  height: 2px;
+  flex: none;
+  background: currentColor;
+}
+
+.chart-swatch-block {
+  height: 6px;
+}
+
+.chart-swatch-dash {
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px);
+}
+
+.chart-line,
+.chart-bucket {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.chart-line {
+  outline: none;
+}
+
+.chart-line:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.chart-void {
+  display: block;
+  width: 100%;
+}
+
+.chart-svg {
+  display: block;
+}
+
+.chart-gridline {
+  stroke: var(--line);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.chart-axis-text {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  fill: var(--ink-3);
+}
+
+.chart-line-path {
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-crosshair {
+  stroke: var(--brass);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.85;
+}
+
+.chart-cursor {
+  pointer-events: none;
+}
+
+.chart-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 98px;
+  max-width: 172px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--plate-2);
+  box-shadow: 0 4px 10px -6px var(--map-shadow);
+  pointer-events: none;
+}
+
+.chart-tip-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.chart-tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--ink-2);
+}
+
+.chart-tip-key {
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+
+.chart-tip-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-tip-row strong {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.chart-bucket-track {
+  fill: var(--line-soft);
+}
+
+.chart-bar-value {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.hbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hbar-item {
+  min-width: 0;
+}
+
+.bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.bar-row-action {
+  cursor: pointer;
+}
+
+.bar-row-action:hover .bar-row-label {
+  color: var(--brass);
+}
+
+.bar-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bar-row-label {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-row-value {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.bar-row-track {
+  display: block;
+  height: 6px;
+  background: var(--line-soft);
+}
+
+.bar-row-track i {
+  display: block;
+  height: 100%;
+}
+
+.bar-row-quota {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 0;
+}
+
+.bar-row-quota-label {
+  flex: none;
+  font-size: 8.5px;
+  line-height: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.bar-row-quota-track {
+  flex: 1;
+  height: 2px;
+  background: var(--line-soft);
+}
+
+.bar-row-quota-track i {
+  display: block;
+  height: 100%;
+}
+
+.chart-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stack-row {
+  min-width: 0;
+}
+
+.stack-row-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.stack-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stack-label {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack-row-action {
+  cursor: pointer;
+}
+
+.stack-row-action:hover .stack-label {
+  color: var(--brass);
+}
+
+.stack-total {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+
+.stack-track {
+  display: block;
+  height: 8px;
+  background: var(--line-soft);
+}
+
+.stack-track svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stack-track-bg {
+  fill: var(--line-soft);
+}
+
+.chart-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 96px;
+  padding: 16px 10px;
+  text-align: center;
+}
+
+.chart-empty-rule {
+  width: 60px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brass), transparent);
+  opacity: 0.5;
+}
+
+.chart-empty-title {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+.chart-empty-hint {
+  max-width: 36ch;
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+}
+
+.chart-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--line);
+  background: color-mix(in srgb, var(--plate-2) 55%, transparent);
+}
+
+.chart-skeleton-line {
+  width: 42%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brass), transparent);
+  animation: chart-sweep 1.6s ease-in-out infinite;
+}
+
+.chart-skeleton-label {
+  color: var(--ink-3);
+}
+
+@keyframes chart-sweep {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scaleX(0.4);
+  }
+
+  50% {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+}
+
+:root[data-motion="calm"] .chart-skeleton-line {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-skeleton-line {
+    animation: none;
+  }
+}
+
+/* ─────────────────────────────── 响应式 ─────────────────────────────── */
+
+/* 战报：窗口不够宽时收成一列文书流（不横向挤压图表） */
+@media (max-width: 1180px) {
+  .plate,
+  .plate-hero,
+  .plate-rate,
+  .plate-load,
+  .plate-groups,
+  .plate-traffic,
+  .plate-expiry,
+  .plate-log,
+  .plate-link {
+    grid-column: 1 / -1;
+  }
+
+  .link-loss {
+    grid-template-columns: 1fr;
+  }
+
+  .sitrep-log {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* 短视口（< 820 高）：三行版式放不下时同样退回单列滚动 */
+@media (min-width: 1181px) and (max-height: 820px) {
+  .plate,
+  .plate-hero,
+  .plate-rate,
+  .plate-load,
+  .plate-groups,
+  .plate-traffic,
+  .plate-expiry,
+  .plate-log,
+  .plate-link {
+    grid-column: 1 / -1;
+  }
+
+  .sitrep-log {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* 花名册：只留四列 + 内部横向滚动，首列粘住 */
+@media (max-width: 900px) {
+  .roster-table {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .roster-table .col-opt {
+    display: none;
+  }
+
+  .roster-th-latin {
+    display: none;
+  }
+
+  .roster-table .roster-col-name {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--plate);
+  }
+
+  .roster-th.roster-col-name {
+    z-index: 3;
+    background: var(--plate-2);
+  }
+
+  .roster-row:hover .roster-col-name {
+    background: var(--plate-2);
+  }
+
+  .roster-row:focus-visible .roster-col-name {
+    background: var(--brass-soft);
+  }
+
+  .roster-td {
+    height: 38px;
+  }
+
+  .roster-table {
+    font-size: 11px;
+  }
+
+  .roster-th-label {
+    font-size: 10.5px;
+  }
+}
+
+@media (max-width: 820px) {
+  .view-frame {
+    gap: 7px;
+  }
+
+  /* 移动端工具栏收成紧凑三行：摘要行 / chips 横滚行 / 搜索行（总高 ~110px） */
+  .view-toolbar {
+    row-gap: 6px;
+    padding: 6px;
+  }
+
+  .view-toolbar .view-toolbar-meta {
+    display: flex;
+    order: 1;
+    margin-left: 0;
+    padding-left: 2px;
+  }
+
+  .view-toolbar .command-groups {
+    order: 2;
+    flex: 1 1 100%;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    row-gap: 0;
+  }
+
+  .view-toolbar .command-search {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .oob-group-head {
+    padding: 7px 10px;
+  }
+
+  .oob-grid {
+    padding: 8px;
+    gap: 7px;
+  }
+
+  .plate-head {
+    padding: 9px 10px 7px;
+  }
+
+  .plate-body {
+    padding: 9px 10px 10px;
+  }
+
+  .plate-hint {
+    padding: 0 10px 9px;
+  }
+
+  .hero-count strong {
+    font-size: 22px;
+  }
+
+  .sitrep-grid {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .oob-group-stats {
+    gap: 4px 12px;
+  }
+
+  .oob-group-stats dt {
+    font-size: 9px;
+  }
+
+  .oob-group-stats dd {
+    font-size: 11px;
+  }
+
+  .oob-name {
+    font-size: 17px;
+  }
+
+  .hero-body {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .hero-summary {
+    font-size: 13.5px;
+  }
+
+  .hero-counts {
+    gap: 4px;
+  }
+
+  .hero-count strong {
+    font-size: 20px;
+  }
+
+  .hero-count span {
+    font-size: 8.5px;
+  }
+
+  .sitrep-log-row {
+    grid-template-columns: 58px 32px minmax(0, 1fr);
+    gap: 6px;
+    font-size: 10.5px;
+  }
+
+  .link-loss-node {
+    width: 82px;
+  }
+
+  .plate-title {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 400px) {
+  .hero-body {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .hero-copy {
+    width: 100%;
+  }
+
+  .link-loss-row {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .link-loss-node {
+    width: 100%;
+  }
+}

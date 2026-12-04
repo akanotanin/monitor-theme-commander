@@ -1,40 +1,17 @@
-# Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-package-lock.json
-
 node_modules
 dist
 dist-ssr
 *.local
-*.zip
-
-# Editor directories and files
+/release/
+/shots/
+/tools/cache/
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
-
-# envs
-.env*
-!.env.example
-
-# temporary files
-tmp/*
-
-# AI
-AGENTS.md
-# 打包产物与截图留档
-release/
-shots/
-tools/cover-assets/
+tools/map-preview/
+tools/poster/.cache/
+/DESIGN.md

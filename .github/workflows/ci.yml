@@ -1,31 +1,51 @@
 name: CI
 
+# CI 只记一个入口：npm run verify（DESIGN §7）。
+# 这样本地绿、CI 绿用的是同一串命令，不会出现「CI 跑的是另一套」。
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  check:
+  verify:
+    name: verify（Node 24）
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          version: 12
-      - uses: actions/setup-node@v4
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # GitHub 的 ubuntu-latest 自带 google-chrome（/usr/bin/google-chrome），
+      # smoke / shot 会自己找到它；找不到时脚本会提示用 CHROME_BIN 指定。
+      - name: Verify（lint → test → check → contrast → build → budget → smoke）
+        run: npm run verify
+
+      # 产物只作排查用，不参与发布（发布走 release.yml）。
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          node-version: '24'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Manifest & defaults guard
-        run: pnpm run check
-      - name: Lint
-        run: pnpm run lint
-      - name: Test
-        run: pnpm test
-      - name: Build
-        run: pnpm build
+          name: verify-diagnostics
+          path: |
+            shots/
+            dist/
+          if-no-files-found: ignore
+          retention-days: 3
