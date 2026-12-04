@@ -128,7 +128,9 @@ const npm = isWin ? "npm.cmd" : "npm"
 function runStage(stage) {
   return new Promise((resolvePromise) => {
     const started = Date.now()
-    const child = spawn(`${npm} run ${stage.script}`, {
+    // 参数化 spawn：Linux 上 shell:false 时不能把整条命令塞成字符串（会 ENOENT），
+    // 而 Windows 的 npm.cmd 又必须走 shell —— 两边只有这一种写法都成立。
+    const child = spawn(npm, ["run", stage.script], {
       cwd: ROOT,
       stdio: "inherit",
       shell: isWin,
