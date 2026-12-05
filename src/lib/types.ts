@@ -104,7 +104,13 @@ export interface Me {
 /* ────────────────────────────── 历史接口 ────────────────────────────── */
 
 export interface MetricsPoint {
-  /** epoch 毫秒。 */
+  /**
+   * 采样时刻。
+   *
+   * ★ hub 的历史接口下发的是 **epoch 秒**（例：1796428140），不是毫秒 ——
+   * 与 Node.last_seen 同单位。api.ts 的 normalizeMetricsPoint 会统一换算成毫秒，
+   * 之后所有下游（图表 / tooltip / 时间轴）只认毫秒，别再各自乘除。
+   */
   ts: number
   cpu: number
   mem_used: number
@@ -116,7 +122,7 @@ export interface MetricsPoint {
 
 export interface PingPoint {
   task_id: number
-  /** epoch 毫秒。 */
+  /** 采样时刻；同样是 hub 下发的 epoch 秒，api.ts 归一化时换算成毫秒。 */
   ts: number
   latency: number | null
   band?: [number, number]

@@ -199,24 +199,46 @@ assert.equal(sparse.sort, 0)
 assert.equal(sparse.last_seen, 0)
 console.log("normalizeNodes")
 
+/* ────────────────────────────── 流量口径（traffic_base） ────────────────────────────── */
+
+// hub 1.6.0 起直接下发 traffic_base；缺失时要能从配额量级推断，且宁可不猜也不猜错。
+const trafficBaseOf = (over: Record<string, unknown>): number | null =>
+  normalizeNodes({ nodes: [{ id: 1, name: "x", ...over }] })?.[0]?.traffic_base ?? null
+const TiB = 1024 ** 4
+const TB = 1000 ** 4
+assert.equal(trafficBaseOf({ traffic_base: 1000, traffic_limit: TB }), 1000, "显式值优先")
+assert.equal(trafficBaseOf({ traffic_base: 1024, traffic_limit: TiB }), 1024)
+assert.equal(trafficBaseOf({ traffic_base: 333 }), null, "非法显式值不当真")
+assert.equal(trafficBaseOf({ traffic_limit: TiB }), 1024, "1 TiB 规整数 → 1024 进制")
+assert.equal(trafficBaseOf({ traffic_limit: TB }), 1000, "1 TB 规整数 → 1000 进制")
+assert.equal(trafficBaseOf({ traffic_limit: 2 * TiB }), 1024)
+assert.equal(trafficBaseOf({ traffic_limit: 3 * TB }), 1000)
+assert.equal(trafficBaseOf({ traffic_limit: 512 * 1024 ** 3 }), null, "512 GiB 在两种进制下都不干净 → 不猜")
+assert.equal(trafficBaseOf({ traffic_limit: 500 * 1000 ** 3 }), null, "500 GB 同理 → 不猜")
+assert.equal(trafficBaseOf({ traffic_limit: 500 }), null, "配额太小无法推断")
+assert.equal(trafficBaseOf({}), null, "没有任何线索 → null（调用方按 1024 显示）")
+console.log("trafficBase")
+
 /* ────────────────────────────── 历史 ────────────────────────────── */
 
+// 时间戳用真实量级的 epoch 秒（hub 就是这个单位，见 api.ts 的 toEpochMs）
+const S = 1_796_428_140
 const history = normalizeHistory({
   metrics: [
-    { ts: 100, cpu: 12.5, mem_used: 1, disk_used: 2, net_rx: 3, net_tx: 4, swap_used: 5 },
-    { ts: 200, cpu: 13 }, // 缺必填读数 → 丢点
+    { ts: S, cpu: 12.5, mem_used: 1, disk_used: 2, net_rx: 3, net_tx: 4, swap_used: 5 },
+    { ts: S + 60, cpu: 13 }, // 缺必填读数 → 丢点
     { ts: "坏", cpu: 1, mem_used: 1, disk_used: 1, net_rx: 1, net_tx: 1 },
     { cpu: 1, mem_used: 1, disk_used: 1, net_rx: 1, net_tx: 1 }, // 缺 ts
     null,
     "nope",
   ],
   ping: [
-    { task_id: 1, ts: 100, latency: 8, band: [7, 9], loss: 0 },
-    { task_id: 2, ts: 200, latency: null },
-    { task_id: 3, ts: 300, latency: 5, band: [1] },
+    { task_id: 1, ts: S, latency: 8, band: [7, 9], loss: 0 },
+    { task_id: 2, ts: S + 60, latency: null },
+    { task_id: 3, ts: S + 120, latency: 5, band: [1] },
     { task_id: 4 }, // 缺 ts
-    { ts: 100 }, // 缺 task_id
-    { task_id: 5, ts: 400, latency: "8" }, // latency 坏 → null
+    { ts: S }, // 缺 task_id
+    { task_id: 5, ts: S + 180, latency: "8" }, // latency 坏 → null
   ],
   probes: { telecom: "电信", unicom: "联通", bad: 7 },
   loss: { telecom: 0.5, bad: "x" },
@@ -224,7 +246,7 @@ const history = normalizeHistory({
 })
 assert.equal(history.metrics.length, 1, "坏点逐条丢弃，不整帧作废")
 assert.deepEqual(history.metrics[0], {
-  ts: 100,
+  ts: S * 1000, // 秒 → 毫秒
   cpu: 12.5,
   mem_used: 1,
   disk_used: 2,
@@ -244,6 +266,26 @@ assert.deepEqual(history.loss, { telecom: 0.5 }, "丢包率只认数字")
 const empty = normalizeHistory(null)
 assert.deepEqual(empty, { metrics: [], ping: [], probes: {}, loss: {} })
 assert.deepEqual(normalizeHistory({ metrics: "x", ping: 7 }).metrics, [])
+
+// ★ hub 的历史接口下发 **epoch 秒**（真实样本 1796428140），不是毫秒。
+// 不换算会让所有历史曲线的时间轴回到 1970 年 —— 差三个数量级，图看起来还"正常"。
+{
+  const sec = 1_796_428_140
+  const fromSec = normalizeHistory({
+    metrics: [{ ts: sec, cpu: 1, mem_used: 1, disk_used: 1, net_rx: 1, net_tx: 1 }],
+    ping: [{ task_id: 1, ts: sec, latency: 8 }],
+  })
+  assert.equal(fromSec.metrics[0]?.ts, sec * 1000, "秒 → 毫秒")
+  assert.equal(fromSec.ping[0]?.ts, sec * 1000, "ping 的 ts 同样换算")
+  assert.ok(new Date(fromSec.metrics[0]!.ts).getFullYear() > 2000, "换算后不该落在 1970 年")
+
+  // 已经是毫秒的输入（自建代理/未来 hub）不许再乘一次
+  const fromMs = normalizeHistory({
+    metrics: [{ ts: sec * 1000, cpu: 1, mem_used: 1, disk_used: 1, net_rx: 1, net_tx: 1 }],
+    ping: [],
+  })
+  assert.equal(fromMs.metrics[0]?.ts, sec * 1000, "毫秒输入保值，不重复换算")
+}
 console.log("normalizeHistory")
 
 /* ────────────────────────────── 离线秒数 ────────────────────────────── */
@@ -371,6 +413,30 @@ function stubFetch(handler: (init?: RequestInit) => Response | Promise<Response>
     )
   } finally {
     net.restore()
+  }
+}
+{
+  // 老浏览器（无 AbortSignal.any）：超时不许被调用方 signal 顶掉 —— 否则请求永远挂着。
+  const realAny = AbortSignal.any
+  Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true })
+  const slowly = stubFetch(
+    (init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))
+      }) as unknown as Response,
+  )
+  try {
+    const started = Date.now()
+    await assert.rejects(
+      () => api("/nodes", { signal: new AbortController().signal }),
+      (error: unknown) => error instanceof ApiError && error.code === "timeout",
+      "没有 AbortSignal.any 时仍要在 12 秒超时",
+    )
+    const waited = Date.now() - started
+    assert.ok(waited >= 11_000 && waited < 20_000, `超时应在 12s 左右触发，实际 ${waited}ms`)
+  } finally {
+    Object.defineProperty(AbortSignal, "any", { value: realAny, configurable: true })
+    slowly.restore()
   }
 }
 console.log("api()")

@@ -135,6 +135,16 @@ assert.deepEqual((JSON.parse(decoded) as { nodes: { name: string }[] }).nodes[0]
 // 裸 ArrayBuffer（个别环境把二进制按 arraybuffer 交付）也要能读。
 const buffer = new TextEncoder().encode(payload).buffer
 assert.equal(await decodeFrame(buffer), payload)
+
+// ★ 关键：gzip 帧如果被交付成 ArrayBuffer（扩展注入 / 被 polyfill 的 WebSocket /
+// 部分 WebView 会无视 binaryType），必须按魔数解压 —— 直接 TextDecoder 会得到乱码，
+// JSON.parse 失败后整条实时链路静默只剩轮询。
+const gzBytes = new Uint8Array(gzipSync(Buffer.from(payload, "utf8")))
+const gzBuffer = gzBytes.buffer.slice(gzBytes.byteOffset, gzBytes.byteOffset + gzBytes.byteLength)
+assert.equal(await decodeFrame(gzBuffer), payload, "gzip 的 ArrayBuffer 也要解压")
+assert.equal(await decodeFrame(new DataView(gzBuffer)), payload, "DataView 形态同样解压")
+// 未压缩的二进制不许误判成 gzip（魔数 0x1f 0x8b 才会解压）
+assert.equal(await decodeFrame(new DataView(new TextEncoder().encode(payload).buffer)), payload)
 // 认不出的帧类型直接失败，由解压链丢掉并等下一帧。
 await assert.rejects(() => decodeFrame(123), /无法识别/u)
 console.log("decodeFrame（文本 / gzip / ArrayBuffer）")

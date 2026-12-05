@@ -124,15 +124,50 @@ const supportsGzip = (): boolean => typeof DecompressionStream === "function"
  * WS 帧 → JSON 文本：文本帧原样返回；二进制帧按 gzip 解压（hub 只在 ?gzip 时推二进制，
  * 而 ?gzip 只在浏览器支持 DecompressionStream 时才带上）。导出给单测直接喂两种帧。
  */
+/** gzip 魔数（0x1f 0x8b）：决定一个二进制帧要不要解压。 */
+function looksGzip(bytes: Uint8Array): boolean {
+  return bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
+}
+
+/** 用 DecompressionStream 解一段 gzip 字节（浏览器与 Node 18+ 都有）。 */
+async function gunzipBytes(bytes: Uint8Array): Promise<string> {
+  if (!supportsGzip()) throw new Error("当前环境不支持 DecompressionStream，无法解压实时帧")
+  // 拷进一个真正的 ArrayBuffer：Blob 不接受 ArrayBufferLike（可能是 SharedArrayBuffer）。
+  const copy = new Uint8Array(bytes.length)
+  copy.set(bytes)
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream("gzip"))
+  return await new Response(stream).text()
+}
+
+/**
+ * WS 帧 → JSON 文本。
+ *
+ * 必须同时认三种形态，少一种就会「实时链路静默失效」：
+ *   1. 文本帧            —— 老 hub、站长登录视图（原样返回）；
+ *   2. Blob（gzip）      —— 浏览器把 binaryType 设成 "blob" 时的常态；
+ *   3. ArrayBuffer       —— 扩展注入、被 polyfill 的 WebSocket、部分 WebView 会无视
+ *      binaryType 给 ArrayBuffer。这里**按魔数判断**要不要解压：
+ *      原来直接 TextDecoder 当文本解，gzip 帧会变成乱码 → JSON.parse 失败 → 整条实时
+ *      链路只剩轮询兜底，而日志上什么都看不出来。
+ */
 export async function decodeFrame(data: unknown): Promise<string> {
   if (typeof data === "string") return data
   if (typeof Blob !== "undefined" && data instanceof Blob) {
     if (!supportsGzip()) throw new Error("当前环境不支持 DecompressionStream，无法解压实时帧")
-    const stream = data.stream().pipeThrough(new DecompressionStream("gzip"))
-    return await new Response(stream).text()
+    return await gunzipBytes(new Uint8Array(await data.arrayBuffer()))
   }
   if (typeof ArrayBuffer !== "undefined" && data instanceof ArrayBuffer) {
-    return new TextDecoder().decode(new Uint8Array(data))
+    const bytes = new Uint8Array(data)
+    if (looksGzip(bytes)) return await gunzipBytes(bytes)
+    return new TextDecoder().decode(bytes)
+  }
+  if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(data)) {
+    const view = data as ArrayBufferView
+    // 拷一份：view.buffer 的类型是 ArrayBufferLike（可能是 SharedArrayBuffer）。
+    const bytes = new Uint8Array(view.byteLength)
+    bytes.set(new Uint8Array(view.buffer as ArrayBuffer, view.byteOffset, view.byteLength))
+    if (looksGzip(bytes)) return await gunzipBytes(bytes)
+    return new TextDecoder().decode(bytes)
   }
   throw new Error("无法识别的实时帧类型")
 }

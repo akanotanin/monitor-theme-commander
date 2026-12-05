@@ -15,6 +15,29 @@ export const API_TIMEOUT_MS = 12_000
 
 export type ApiErrorCode = "timeout" | "net" | "http" | "parse" | "abort"
 
+/**
+ * 把多条中止来源合并成一条。
+ *
+ * 为什么不直接写 `caller && AbortSignal.any ? AbortSignal.any(...) : (caller ?? timeout)`：
+ * Chrome 116 / Safari 17.4 之前没有 AbortSignal.any，那个写法会把**超时整个丢掉**
+ * （优先拿 caller），于是一次不返回的请求会永远挂着 —— 上层永远等不到 fetch-fail，
+ * 也不会走轮询降级。这里在没有原生 any 时手工建一条合并信号。
+ */
+function mergeSignals(signals: AbortSignal[]): AbortSignal {
+  if (signals.length === 1) return signals[0]
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals)
+  const controller = new AbortController()
+  const abort = (): void => controller.abort()
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort()
+      break
+    }
+    signal.addEventListener("abort", abort, { once: true })
+  }
+  return controller.signal
+}
+
 /** 归类后的接口错误：上层只看 code/status，不解析浏览器的原始异常。 */
 export class ApiError extends Error {
   /** HTTP 状态码；网络层/超时/主动取消为 0。 */
@@ -37,8 +60,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }, API_TIMEOUT_MS)
   const caller = init?.signal
   // 两条中止来源（调用方取消 / 12 秒超时）合并成一条：任一触发 fetch 都会停下。
-  const signal: AbortSignal =
-    caller && typeof AbortSignal.any === "function" ? AbortSignal.any([caller, timeout.signal]) : (caller ?? timeout.signal)
+  const signal: AbortSignal = caller ? mergeSignals([caller, timeout.signal]) : timeout.signal
   try {
     const headers = init?.body
       ? { "content-type": "application/json", ...init.headers }
@@ -145,6 +167,34 @@ function normalizeMetrics(raw: unknown): Metrics | null {
   return metrics as unknown as Metrics
 }
 
+/**
+ * 字节口径：hub 1.6.0 起直接下发 traffic_base（1000 或 1024）。
+ *
+ * 老 hub 没有这个字段时不要一律按 1024 显示 —— 商家流量常按 1000 进制（1 GB = 10^9），
+ * 差 2.4% 会让「配额还剩多少」看起来对不上账单。这里用总量字段的量级推断：把读数写成
+ * X × 10^k 与 X × 1024^k 两种假设各算一次残差，取更整齐的那个。字段缺失且无从推断 → null
+ * （调用方按 1024 显示，与内存/磁盘口径一致）。
+ */
+function normalizeTrafficBase(raw: Record<string, unknown>): number | null {
+  const declared = raw.traffic_base
+  if (isNum(declared) && (declared === 1000 || declared === 1024)) return declared
+  // 只用「配额」推断：它是站长按整 GB/TB 填的规整数，实时速率与累计流量都带噪声。
+  const limit = raw.traffic_limit
+  if (!isNum(limit) || limit <= 1000) return null
+  // 整 GB/TB 的配额在各自进制下应当能被整除；1024 进制必然也能被 1000 进制的
+  // 整 GB 整除得很难看，所以两个假设各算一次整除余数，取更干净的那个。
+  const gcdBase = (base: number): number => {
+    let rest = 0
+    for (const exponent of [1, 2, 3, 4]) rest += limit % base ** exponent
+    return rest
+  }
+  const err1000 = gcdBase(1000)
+  const err1024 = gcdBase(1024)
+  if (err1000 === 0 && err1024 !== 0) return 1000
+  if (err1024 === 0 && err1000 !== 0) return 1024
+  return null
+}
+
 function normalizeNode(raw: unknown): Node | null {
   if (!isRecord(raw)) return null
   const id = raw.id
@@ -181,7 +231,7 @@ function normalizeNode(raw: unknown): Node | null {
     traffic_limit: num(raw.traffic_limit),
     traffic_mode: str(raw.traffic_mode) || "sum",
     traffic_reset_day: num(raw.traffic_reset_day),
-    traffic_base: isNum(raw.traffic_base) ? raw.traffic_base : null,
+    traffic_base: normalizeTrafficBase(raw),
     total_rx: num(raw.total_rx),
     total_tx: num(raw.total_tx),
     month_rx: num(raw.month_rx),
@@ -213,13 +263,24 @@ export function normalizeNodes(raw: unknown): Node[] | null {
 
 /* ────────────────────────────── 历史接口 ────────────────────────────── */
 
+/**
+ * hub 的时间戳是 **epoch 秒**（不是毫秒）。这里统一换算成毫秒，下游只认毫秒。
+ *
+ * 判据是量级而不是「小于某年」：2026 年的秒级时间戳是 1.79e9，毫秒级是 1.79e12 ——
+ * 差三个数量级。取 1e11 当分界（2146 年前的毫秒 / 5138 年前的秒都不会误判）。
+ */
+const TO_MS_THRESHOLD = 1e11
+function toEpochMs(value: number): number {
+  return value < TO_MS_THRESHOLD ? value * 1000 : value
+}
+
 function normalizeMetricsPoint(raw: unknown): MetricsPoint | null {
   if (!isRecord(raw)) return null
   const { ts, cpu, mem_used, disk_used, net_rx, net_tx } = raw
   // 画图要的六列缺一个，这个采样点就不可信（宁可断线，也不画一个假的 0）。
   if (!isNum(ts) || !isNum(cpu) || !isNum(mem_used) || !isNum(disk_used) || !isNum(net_rx) || !isNum(net_tx)) return null
   return {
-    ts,
+    ts: toEpochMs(ts),
     cpu,
     mem_used,
     disk_used,
@@ -233,7 +294,7 @@ function normalizePingPoint(raw: unknown): PingPoint | null {
   if (!isRecord(raw)) return null
   const { task_id: taskId, ts } = raw
   if (!isNum(taskId) || !isNum(ts)) return null
-  const point: PingPoint = { task_id: taskId, ts, latency: isNum(raw.latency) ? raw.latency : null }
+  const point: PingPoint = { task_id: taskId, ts: toEpochMs(ts), latency: isNum(raw.latency) ? raw.latency : null }
   const band = raw.band
   if (Array.isArray(band) && band.length === 2 && isNum(band[0]) && isNum(band[1])) {
     point.band = [band[0], band[1]]
