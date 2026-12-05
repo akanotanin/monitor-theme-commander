@@ -1,12 +1,10 @@
-# Commander · 战情指挥所
+# Commander 
 
 ![Commander 主题预览](preview.png)
 
 把 [极简探针（Monitor）](https://github.com/monitor-probe/monitor) 的公开页做成**一座战情指挥所**：
 每台被监控的机器是地图上的一处**阵地**，站长是**值更官**。你看到的不是一排仪表盘，
 而是一张作战沙盘、一叠作战文书，以及一本会自己写字的**值更簿**。
-
-> 这是从零重做的 2.0.0，与 1.x（`wayjam/komari-theme-commander` 的移植版）没有继承关系。
 
 ## 四个视图
 
