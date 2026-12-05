@@ -332,12 +332,33 @@ export function killTree(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
   if (process.platform === "win32") {
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
-  } else {
+    return
+  }
+  /**
+   * POSIX：必须杀**整个进程组**，不能只 kill 根进程。
+   *
+   * Chromium 会 fork 出 GPU / renderer / zygote / crashpad 等子进程，它们各自成组或
+   * 继承父组。只 `child.kill('SIGKILL')` 会把根进程杀掉，子进程变孤儿继续吃 CPU
+   * （实测在 2 核机器上残留 62 个 chromium 进程、load average 飙到 17）。
+   *
+   * spawn 时如果用 detached: true，子进程就是自己的进程组组长，用 -pid 可以整组杀。
+   * 这里两种情形都处理：先试进程组，再兜底直接杀。
+   */
+  try {
+    // 负 PID = 整个进程组（要求 spawn 时 detached: true）
+    process.kill(-child.pid, "SIGKILL")
+  } catch {
     try {
       child.kill("SIGKILL")
     } catch {
-      /* ignore */
+      /* 已经退出了 */
     }
+  }
+  // 兜底：按 user-data-dir 兜一遍残留（进程组没生效时仍可能留下 crashpad 之类的旁支）
+  try {
+    spawnSync("pkill", ["-9", "-f", `user-data-dir=${child.__userDataDir ?? ""}`], { stdio: "ignore" })
+  } catch {
+    /* pkill 不存在就跳过 */
   }
 }
 
@@ -350,7 +371,18 @@ export async function launchChrome({ width = 1440, height = 900, args = [], time
   if (!chrome) throw new Error(chromeHint())
   const userDataDir = mkdtempSync(join(tmpdir(), "tty-cdp-"))
   const headlessArgs = headless ? ["--headless=new"] : []
-  const ciArgs = process.env.CI ? ["--no-sandbox", "--disable-dev-shm-usage"] : []
+  /**
+   * 沙箱与 /dev/shm。
+   *
+   * 原来只看 process.env.CI —— 但「root 身份」才是真正的判据：Chrome 以 uid 0 运行时
+   * 会直接拒绝启动（"Running as root without --no-sandbox is not supported"），
+   * 不管有没有 CI 变量。任何以 root 跑门禁的环境（VPS、容器、运维手动执行）都会踩到，
+   * 而且失败信息埋在 stderr 里，看起来像「脚本自己的问题」，很难查。
+   *
+   * 另一个常见坑是容器里 /dev/shm 只有 64MB，Chrome 渲染大页面会崩 → --disable-dev-shm-usage。
+   */
+  const isRoot = typeof process.getuid === "function" && process.getuid() === 0
+  const ciArgs = process.env.CI || isRoot ? ["--no-sandbox", "--disable-dev-shm-usage"] : []
   const chromeArgs = [
     ...headlessArgs,
     "--disable-gpu",
@@ -376,8 +408,13 @@ export async function launchChrome({ width = 1440, height = 900, args = [], time
   const proc = spawn(chrome, chromeArgs, {
     stdio: ["ignore", "ignore", "pipe"],
     windowsHide: true,
+    // detached: 让 Chrome 成为自己进程组的组长，killTree 才能用 -pid 整组回收。
+    // POSIX 上不加这个，GPU/renderer 子进程会在父进程死后继续跑（见 killTree 注释）。
+    detached: process.platform !== "win32",
     env: { ...process.env, ...extraEnv },
   })
+  // 交给 killTree 做兜底清理时用（pkill -f user-data-dir=...）
+  proc.__userDataDir = userDataDir
   let stderr = ""
   proc.stderr?.setEncoding("utf8").on("data", (chunk) => {
     stderr += chunk
