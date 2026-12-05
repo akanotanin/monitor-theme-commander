@@ -287,6 +287,20 @@ async function main() {
     const opened = await openPage({ url: baseUrl, width: 1440, height: 900, headless: !opts.headed })
     chrome = opened.chrome
     page = opened.page
+    /**
+     * 焦点仿真：`Input.dispatchKeyEvent` 发的是**真实**按键，只有在页面/窗口有焦点时才会
+     * 被派发到 document。headless Chrome 在 CI runner（Xvfb / 非活动标签）上不保证有焦点，
+     * 于是「按 R 点名」「Esc 收起」这类断言会偶发超时 —— 同一个 commit 本地过、CI 挂。
+     *
+     * 两件事都要做：把目标页提到前台，再打开焦点仿真（后者让 document.hasFocus() 恒为 true）。
+     * 失败不致命（老版本 Chrome 没有这个域），只是退化成原来的「碰运气」。
+     */
+    try {
+      await page.send("Page.bringToFront")
+      await page.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    } catch {
+      process.stdout.write(yellow("  ! 焦点仿真不可用（老版本 Chrome），键盘类断言可能偶发失败\n"))
+    }
     process.stdout.write(dim(`  Chrome ${chrome.browser} · CDP :${chrome.port}\n\n`))
 
     /* ── 1. 首屏骨架 ── */

@@ -245,6 +245,13 @@ async function main() {
     const opened = await openPage({ url: baseUrl, width: 1440, height: 900, headless: !opts.headed })
     chrome = opened.chrome
     page = opened.page
+    // 截图与键盘交互都要求页面在前台（见 smoke.mjs 里同一段注释）。
+    try {
+      await page.send("Page.bringToFront")
+      await page.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    } catch {
+      /* 老版本 Chrome 没有这个域，退化成原来的行为 */
+    }
     process.stdout.write(dim(`  Chrome ${chrome.browser} · CDP :${chrome.port}\n\n`))
 
     /* ── 0. 先确认 UI 与数据都在 ── */
