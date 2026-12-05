@@ -140,22 +140,33 @@ export function useSettings(): { settings: Settings; loading: boolean; source: "
 
   useEffect(() => {
     let alive = true
-    void (async () => {
+    /** 成功过一次之后，再失败就保留上一次的设置（站长重启 hub 时不该把全站打回默认）。 */
+    let everLoaded = false
+    const load = async (): Promise<void> => {
       try {
         const raw = await api<unknown>(`/themes/${THEME_SHORT}/config`)
         if (!alive) return
         setSettings(normalizeConfig(raw))
         setSource("hub")
+        everLoaded = true
       } catch {
         if (!alive) return
-        setSettings(DEFAULTS)
-        setSource("fallback")
+        if (!everLoaded) setSettings(DEFAULTS)
+        setSource(everLoaded ? "hub" : "fallback")
       } finally {
         if (alive) setLoading(false)
       }
-    })()
+    }
+    void load()
+
+    // 「改完对访客即时生效」：访客切回这个标签页时再拉一次（不轮询，只跟随可见性）。
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void load()
+    }
+    document.addEventListener("visibilitychange", onVisible)
     return () => {
       alive = false
+      document.removeEventListener("visibilitychange", onVisible)
     }
   }, [])
 

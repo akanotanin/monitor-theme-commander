@@ -273,3 +273,48 @@ img {
     display: none !important;
   }
 }
+
+/* ─────────────────────────────── 渲染期故障文书 ─────────────────────────────── */
+
+.crash-notice {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  padding: 26px 28px 24px;
+  border: 1px solid var(--line);
+  background: var(--plate);
+  box-shadow: var(--shadow-plate, none);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crash-notice h1 {
+  margin: 0;
+  font-family: var(--font-doc);
+  font-size: 26px;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+
+.crash-notice p {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+
+.crash-detail {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--alert);
+  background: color-mix(in srgb, var(--alert) 8%, transparent);
+  color: var(--alert);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.crash-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}

@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
+import { CrashBoundary } from "./app/CrashBoundary.tsx"
 import "./styles/tokens.css"
 import "./styles/base.css"
 import "./styles/components.css"
@@ -15,6 +16,8 @@ if (!root) throw new Error("缺少 #root 挂载点")
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <CrashBoundary>
+      <App />
+    </CrashBoundary>
   </StrictMode>,
 )
