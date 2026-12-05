@@ -77,6 +77,15 @@ const SETTINGS_DEMO_OVERRIDES = {
   default_skin: "night",
 }
 
+/**
+ * /__settings?key=value 的运行时覆盖（验收脚本用）。
+ *
+ * 为什么需要：主题里「默认视图」这类设置只有在**异步拉取到配置之后**才生效，
+ * 一道门禁如果不改配置，永远测不到那条路径 —— 曾经的 bug（设置到达前就把 view
+ * 钉死成 DEFAULTS）就是因此漏掉的。
+ */
+const SETTINGS_RUNTIME = {}
+
 /** 站点信息。见 src/lib/types.ts 的 Me。 */
 const ME = {
   authed: false,
@@ -534,7 +543,7 @@ function readSettings() {
   } catch {
     /* theme.json 缺了也用兜底值把服务起起来（门禁脚本不该被一个 JSON 拖死） */
   }
-  return { ...values, ...SETTINGS_DEMO_OVERRIDES }
+  return { ...values, ...SETTINGS_DEMO_OVERRIDES, ...SETTINGS_RUNTIME }
 }
 
 /* ────────────────────────────── WebSocket（手写，零依赖） ────────────────────────────── */
@@ -897,7 +906,9 @@ a{color:#d3ac55}table{border-collapse:collapse;margin:.4em 0}td,th{padding:.1em 
     if (path === `/api/themes/${THEME_SHORT}/config`) {
       if (shouldFail("config")) return sendJson(res, 500, { error: "mock: config failed" })
       // 同时给扁平、config、settings 三种视图：settings.ts 的 normalizeConfig 怎么读都能拿到。
-      return withSlow(() => sendJson(res, 200, { theme: THEME_SHORT, ...settings, config: { ...settings }, settings: { ...settings } }))
+      // 现读而不是用启动时的 settings 闭包：/__settings 可以在运行时改配置（门禁要测「设置生效」）。
+      const live = readSettings()
+      return withSlow(() => sendJson(res, 200, { theme: THEME_SHORT, ...live, config: { ...live }, settings: { ...live } }))
     }
     const metricMatch = /^\/api\/nodes\/(\d+)\/metrics$/u.exec(path)
     if (metricMatch) {
@@ -979,6 +990,18 @@ a{color:#d3ac55}table{border-collapse:collapse;margin:.4em 0}td,th{padding:.1em 
       runtime.closed = false
       process.stdout.write("  __open\n")
       return sendJson(res, 200, { ok: true, closed: false })
+    }
+    if (path === "/__settings") {
+      // /__settings?default_view=oob&privacy_mode=true —— 只接受 theme.json 里存在的键。
+      // 按类型还原：boolean 键必须存真布尔，否则主题的 normalizeConfig（只认真布尔）
+      // 会把它当脏配置丢掉，门禁就会测出一个和真实 hub 不一样的结论。
+      for (const [key, value] of url.searchParams) {
+        if (!(key in SETTINGS_FALLBACK)) continue
+        const fallback = SETTINGS_FALLBACK[key]
+        SETTINGS_RUNTIME[key] =
+          typeof fallback === "boolean" ? value === "true" || value === "1" : value
+      }
+      return sendJson(res, 200, { ok: true, settings: { ...SETTINGS_RUNTIME } })
     }
     if (path === "/__slow") {
       const raw = url.searchParams.get("ms")

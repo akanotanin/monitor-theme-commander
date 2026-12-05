@@ -52,7 +52,7 @@
 | 外观 | 默认皮肤 | 夜战 | 夜战 / 晨图 / 跟随系统 |
 | | 动效 | 跟随系统 | 完整 / 克制 / 跟随系统 |
 | 信息 | 延迟线路 | 空 | 档案延迟曲线使用的线路名，每行一条（取第一个匹配）；留空自动选平均延迟最低的线路 |
-| | 隐私模式 | 关 | 访客看到的呼号替换为本次会话的随机代号（哨-01…）；登录站长仍见真名 |
+| | 隐私模式 | 关 | 访客看到的呼号替换为代号（哨-01、哨-02…，按节点编号顺序）；登录站长仍见真名 |
 
 访客可覆盖的只有「皮肤 / 动效」两项，存在本机 `localStorage`，不写回 hub。
 
@@ -83,7 +83,7 @@
 ```bash
 npm install
 npm run mock      # 纯 Node 桩 hub：127.0.0.1:18790（16 台演示阵地、gzip WS、故障注入）
-npm run dev       # Vite 开发服务器：5173，/api 代理到桩 hub
+npm run dev       # Vite 开发服务器：5183（见 vite.config.ts），/api 与 /api/ws 代理到桩 hub
 npm run verify    # lint → test → check → contrast → build → budget → smoke
 npm run shot      # 无头 Chrome 截 shots/（两套皮肤、四视图、手机、点名）
 npm run poster    # 由 shots/ 合成 1600×900 的主题缩略图 preview.png（需先 npm run shot）

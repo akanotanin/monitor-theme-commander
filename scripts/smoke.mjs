@@ -518,6 +518,26 @@ async function main() {
     })
 
     /* ── 10. 控制端点：关 WS → POLL/STALE ── */
+    /* ── 9b. 站点设置：默认视图必须真的生效（异步拉取后才决定，容易被钉死在 DEFAULTS）── */
+    if (hubUrl) {
+      const res = await fetch(`${hubUrl}/__settings?default_view=sitrep`)
+      if (!res.ok) {
+        skip("站点默认视图生效（default_view=sitrep）", "__settings 控制端点不可用")
+      } else {
+        await check("站点默认视图生效（default_view=sitrep）", async () => {
+          // 设置是异步拉的：必须重新开一页，才能验证「首帧落点」而不是访客已选的视图
+          await page.navigate(`${baseUrl}/?smoke=default-view`, { timeoutMs: opts.stepTimeout })
+          await page.waitFor(visibleExpr(SEL.viewSitrep), { timeoutMs: opts.bootTimeout, description: "默认落在战报" })
+          const text = (await page.evaluate(textExpr(SEL.viewSitrep))).trim()
+          if (!text) throw new Error("view-sitrep 是空文本")
+          return "落在 SITREP"
+        })
+        await fetch(`${hubUrl}/__settings?default_view=sitmap`)
+      }
+    } else {
+      skip("站点默认视图生效（default_view=sitrep）", "--url 模式：没有控制端点")
+    }
+
     if (hubUrl) {
       await check("桩 hub 关 WS → 链路灯 POLL/STALE/LOST", async () => {
         contractGuard()

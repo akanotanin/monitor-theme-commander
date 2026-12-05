@@ -38,7 +38,7 @@ export const TID = {
   // 沙盘
   commandBar: "command-bar",
   mapTable: "map-table",
-  mapCanvas: "map-canvas",
+  mapCanvas: "sitmap-canvas",
   pin: "pin",
   pinTag: "pin-tag",
   unitBrief: "unit-brief",
