@@ -752,15 +752,18 @@
   white-space: nowrap;
   text-align: left;
   box-shadow: 0 8px 22px -16px var(--map-shadow);
+  /* 与 strong 的 max-width 配套：flex 容器不会因为子元素截断而自动收缩，这里必须一起限宽。 */
+  max-width: 168px;
 }
 
 /* 标签摆向：图钉在左边就摆右边，在右边就摆左边；同国集群奇偶交替，避免两枚标签叠在一起。 */
 .pin[data-side="right"] .pin-tag {
-  left: 13px;
+  /* --tag-dx 由 tagPlacements 给出：同一行的标签左右错开用，默认 0。 */
+  left: calc(13px + var(--tag-dx, 0px));
 }
 
 .pin[data-side="left"] .pin-tag {
-  right: 13px;
+  right: calc(13px + var(--tag-dx, 0px));
 }
 
 .pin[data-side="center"] .pin-tag {
@@ -776,6 +779,18 @@
   letter-spacing: 0.03em;
   color: var(--ink);
   line-height: 1.35;
+  /*
+   * 长名称必须截断。
+   *
+   * 站长把备注写进节点名是常态（演示站有一条 24 字的），标签会撑到 265px ——
+   * 那个宽度会把周围标签的可用位置全吃光，是「卡片叠加」的主要来源。
+   * 上限 156px ≈ 14 个中文字，完整名称在 title 属性与档案里。
+   */
+  display: block;
+  max-width: 156px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pin-tag span {

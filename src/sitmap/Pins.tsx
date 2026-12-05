@@ -20,14 +20,17 @@ export interface PinProps {
   /** 点名正在点它。 */
   roll: boolean
   /** 标签摆向：靠右的图钉把标签摆左边，避免贴出地图边缘。 */
-  tagSide: "left" | "right" | "center"
+  /** "none" = 同城次要设备：默认不出标签（悬停/选中由 CSS 展开）。 */
+  tagSide: "left" | "right" | "center" | "none"
   /** 同国集群的纵向错位（px），避免两枚标签叠在一起。 */
   tagOffset: number
+  /** 横向额外位移：同一行的标签左右错开用。 */
+  tagDx?: number
   onSelect: (id: number) => void
   onOpenDossier: (id: number) => void
 }
 
-export function Pin({ node, label, x, y, selected, hq, roll, tagSide, tagOffset, onSelect, onOpenDossier }: PinProps) {
+export function Pin({ node, label, x, y, selected, hq, roll, tagSide, tagOffset, tagDx = 0, onSelect, onOpenDossier }: PinProps) {
   const status = unitStatus(node)
   const readiness = readinessOf(node)
   return (
@@ -41,8 +44,9 @@ export function Pin({ node, label, x, y, selected, hq, roll, tagSide, tagOffset,
       data-hq={hq ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-roll={roll ? "true" : undefined}
-      data-show="true"
-      data-side={tagSide}
+      /* side === "none" 表示「同城次要设备」：默认不出标签，悬停/选中时由 CSS 展开。 */
+      data-show={tagSide === "none" ? "false" : "true"}
+      data-side={tagSide === "none" ? "right" : tagSide}
       aria-pressed={selected}
       aria-label={`${label}，${STATUS_LABEL[status]}${hq ? "，指挥中枢" : ""}，战备 ${readiness}`}
       title={`${label} · ${STATUS_LABEL[status]}`}
@@ -68,7 +72,7 @@ export function Pin({ node, label, x, y, selected, hq, roll, tagSide, tagOffset,
       </span>
       <span className="pin-stem" aria-hidden="true" />
       <span className="pin-head" aria-hidden="true" />
-      <span className="pin-tag" data-testid="pin-tag" aria-hidden="true" style={{ marginTop: `${tagOffset}px` }}>
+      <span className="pin-tag" data-testid="pin-tag" aria-hidden="true" style={{ marginTop: `${tagOffset}px`, "--tag-dx": `${tagDx}px` } as React.CSSProperties}>
         <strong>{label}</strong>
         <span>{hq ? `中枢 · ${STATUS_LABEL[status]}` : `${STATUS_LABEL[status]} · 战备 ${readiness}`}</span>
       </span>
