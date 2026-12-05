@@ -1285,3 +1285,28 @@
   letter-spacing: 0.12em;
   color: var(--ink-3);
 }
+
+/* 筛选后 0 处阵地：地图中央的一张小文书（地图本身继续显示，用户看得出「还是那张地图」）。 */
+.sitmap-filter-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  text-align: center;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--plate) 92%, transparent);
+  box-shadow: var(--shadow-plate, none);
+  pointer-events: auto;
+}
+
+.sitmap-filter-empty p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}

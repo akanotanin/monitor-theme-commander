@@ -32,6 +32,13 @@ export interface SheetProps {
 export function Sheet({ open, onClose, label, side = "right", className, children, hideClose, testId }: SheetProps) {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
+  /**
+   * onClose 存进 ref：调用方普遍传内联箭头函数（`onClose={() => setX(null)}`），每次父组件
+   * 重渲它都换新身份。若它进 effect 依赖，App 的秒针每渲染一次就会重跑这个 effect ——
+   * 焦点被强行拉回第一个可聚焦元素，抽屉里根本没法用键盘连续操作。
+   */
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -44,7 +51,7 @@ export function Sheet({ open, onClose, label, side = "right", className, childre
       if (event.key === "Escape") {
         event.stopPropagation()
         event.preventDefault()
-        onClose()
+        closeRef.current()
         return
       }
       if (event.key !== "Tab") return
@@ -67,7 +74,7 @@ export function Sheet({ open, onClose, label, side = "right", className, childre
       delete document.body.dataset.sheetOpen
       restoreRef.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
   return createPortal(

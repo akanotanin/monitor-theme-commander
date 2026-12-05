@@ -22,12 +22,16 @@ import {
   fmtDuration,
   fmtRate,
   fmtUptime,
+  trafficBase,
   trafficRatio,
   trafficUsed,
 } from "../lib/format.ts"
 import {
   STATUS_LABEL,
   STATUS_ORDER,
+  UNGROUPED_LABEL,
+  groupFilterKey,
+  filterGroupsOf,
   ratiosOf,
   readinessOf,
   unitStatus,
@@ -48,7 +52,6 @@ export interface RosterViewProps {
   query: string
   onQuery: (query: string) => void
   searchRef: RefObject<HTMLInputElement | null>
-  groups: string[]
 }
 
 /* ────────────────────────────── 列定义 ────────────────────────────── */
@@ -82,7 +85,7 @@ interface RosterColumn {
   sortValue: (node: Node) => number | string | null
 }
 
-const UNGROUPED = "独立阵地"
+const UNGROUPED = UNGROUPED_LABEL
 
 const COLUMNS: RosterColumn[] = [
   { key: "id", label: "编号", latin: "ID", mobile: false, numeric: true, sortValue: (node) => node.id },
@@ -154,10 +157,6 @@ interface RowFacts {
   ratios: Ratios
   readiness: number
   base: 1000 | 1024
-}
-
-function trafficBase(node: Node): 1000 | 1024 {
-  return node.traffic_base === 1000 ? 1000 : 1024
 }
 
 function countryNameOf(node: Node): string {
@@ -261,7 +260,6 @@ export function RosterView({
   query,
   onQuery,
   searchRef,
-  groups,
 }: RosterViewProps) {
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDirection }>({ key: "status", dir: "asc" })
   const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map())
@@ -301,13 +299,10 @@ export function RosterView({
     }
     return counts
   }, [allNodes])
-  const groupOptions = useMemo(() => {
-    const list = [...groups]
-    if (allNodes.some((node) => !(node.group?.trim()))) list.push(UNGROUPED)
-    return list
-  }, [groups, allNodes])
+  // 筛选条要含「独立阵地」：由 status.ts 的 filterGroupsOf 统一决定（别在视图里再拼一次）。
+  const groupOptions = useMemo(() => filterGroupsOf(allNodes), [allNodes])
   const hasFilters = Boolean(query.trim()) || groupFilter !== null || onlyAlerts
-  const filterKeyOf = (name: string): string => (name === UNGROUPED ? "" : name)
+  const filterKeyOf = groupFilterKey
 
   const focusRow = (index: number) => {
     const target = rows[index]

@@ -17,9 +17,3 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true
   return target.isContentEditable
 }
-
-/** 滚动到可视区：值更簿展开时把最新一条带到顶部。 */
-export function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
-}

@@ -15,7 +15,7 @@ import { MapSurface } from "../sitmap/MapSurface.tsx"
 import { RollCallOverlay } from "../sitmap/RollCall.tsx"
 import { BriefSummary, BriefUnit } from "../sitmap/UnitBrief.tsx"
 import type { RollCallState } from "../lib/rollcall.ts"
-import type { Defcon, FleetStats, GroupStat } from "../lib/status.ts"
+import { groupFilterKey, type Defcon, type FleetStats, type GroupStat } from "../lib/status.ts"
 import type { Size } from "../lib/projection.ts"
 import type { Motion } from "../lib/settings.ts"
 
@@ -137,8 +137,8 @@ export function SitmapView({
                 key={group.name}
                 type="button"
                 className="chip"
-                aria-pressed={groupFilter === group.name}
-                onClick={() => onGroupFilter(groupFilter === group.name ? null : group.name)}
+                aria-pressed={groupFilter === groupFilterKey(group.name)}
+                onClick={() => onGroupFilter(groupFilter === groupFilterKey(group.name) ? null : groupFilterKey(group.name))}
               >
                 {group.name}
                 <span className="chip-count tnum">{String(group.total).padStart(2, "0")}</span>
@@ -204,7 +204,30 @@ export function SitmapView({
           onZoomBy={(factor) => map.zoomBy(factor)}
           onResetView={map.reset}
           syncAt={syncAt}
-          overlay={<RollCallOverlay state={roll} onDismiss={onRollDismiss} onCancel={onRollCancel} />}
+          overlay={
+            <>
+              <RollCallOverlay state={roll} onDismiss={onRollDismiss} onCancel={onRollCancel} />
+              {/* 筛选后 0 处阵地：地图上不会再有图钉，得明确说一句「是筛没了，不是加载失败」。 */}
+              {nodes.length === 0 && allNodes.length > 0 ? (
+                <div className="sitmap-filter-empty" role="status">
+                  <span className="kicker">NO MATCH</span>
+                  <p className="doc">当前筛选下没有阵地</p>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-size="sm"
+                    onClick={() => {
+                      onGroupFilter(null)
+                      onQuery("")
+                      if (onlyAlerts) onOnlyAlerts()
+                    }}
+                  >
+                    清除筛选
+                  </button>
+                </div>
+              ) : null}
+            </>
+          }
         />
       </div>
 
@@ -223,7 +246,7 @@ export function SitmapView({
             stats={stats}
             defcon={defcon}
             groups={groups}
-            onGroup={(group) => onGroupFilter(groupFilter === group ? null : group)}
+            onGroup={(group) => onGroupFilter(groupFilter === groupFilterKey(group) ? null : groupFilterKey(group))}
             onAlerts={onOnlyAlerts}
           />
         )}

@@ -24,6 +24,8 @@ export interface SettingsSheetProps {
   open: boolean
   onClose: () => void
   siteName: string
+  /** 手动重连指挥链路（数据层已有 refresh()，这里给它一个可见入口）。 */
+  onRefreshLink: () => void
   /** 访客原始偏好（含 auto/system）；null = 没改过，跟随站点。 */
   visitorSkin: SkinMode
   visitorMotion: MotionMode
@@ -40,6 +42,7 @@ export function SettingsSheet({
   open,
   onClose,
   siteName,
+  onRefreshLink,
   visitorSkin,
   visitorMotion,
   onSkin,
@@ -121,6 +124,12 @@ export function SettingsSheet({
               默认视图、指挥中枢、延迟线路、隐私模式由站长在 hub 后台「主题设置」里管理，改完对访客即时生效。
               当前：指挥中枢 {hubNode ? `「${hubNode}」` : "未指定"}；隐私模式 {privacyOn ? "已开启" : "关闭"}。
             </p>
+            <div className="choice-row">
+              <button type="button" className="btn" data-size="sm" onClick={onRefreshLink}>
+                重新联络
+              </button>
+            </div>
+            <p className="settings-note">链路看起来停了（STALE / LOST）时按一下：立刻补拉一帧并重连。</p>
           </section>
 
           <section className="settings-group">

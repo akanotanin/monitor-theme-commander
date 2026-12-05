@@ -182,15 +182,20 @@ export function countsOf(nodes: Node[]): Counts {
 /** 站级战备等级：有失联/危急 → 一级；有警戒 → 二级；全在岗 → 三级。 */
 export function defconOf(nodes: Node[]): Defcon {
   const counts = countsOf(nodes)
-  const level: DefconLevel = counts.critical > 0 || counts.offline > 0 ? 1 : counts.attention > 0 ? 2 : 3
+  // 0 台机器不是「全部在岗」：界面上那句「全境 0 处阵地 · 全部在岗」在语义上是错的
+  // （对应 summary 已经单独处理，但等级/色调也要一致 —— 空站点该是「未知」而不是「三级就绪」）。
+  const level: DefconLevel = counts.total === 0 ? 3 : counts.critical > 0 || counts.offline > 0 ? 1 : counts.attention > 0 ? 2 : 3
   const label = level === 1 ? "一级" : level === 2 ? "二级" : "三级"
   const latin = level === 1 ? "READINESS I" : level === 2 ? "READINESS II" : "READINESS III"
-  const tone = level === 1 ? "alert" : level === 2 ? "warn" : "ready"
+  const tone = counts.total === 0 ? "warn" : level === 1 ? "alert" : level === 2 ? "warn" : "ready"
+  // 一律按「战备状态」统计：危急的机器还在线，但它显然不是「在岗」——
+  // 拿 counts.online 当在岗数会让「4 处在岗 · 1 处待处置」这种自相矛盾的一行字出现。
+  const onDuty = counts.ready
   const summary =
     counts.total === 0
       ? "暂无阵地入列"
       : counts.offline > 0 || counts.critical > 0
-        ? `全境 ${counts.total} 处阵地 · ${counts.online} 处在岗 · ${counts.offline + counts.critical} 处待处置`
+        ? `全境 ${counts.total} 处阵地 · ${onDuty} 处在岗 · ${counts.total - onDuty} 处待处置`
         : counts.attention > 0
           ? `全境 ${counts.total} 处阵地 · ${counts.attention} 处警戒`
           : `全境 ${counts.total} 处阵地 · 全部在岗`
@@ -289,6 +294,30 @@ export function groupsOf(nodes: Node[]): string[] {
   return [...seen]
 }
 
+/** 编成 / 花名册筛选条里的「无分组」桶显示名（与 groupStatsOf 同一个字面量）。 */
+export const UNGROUPED_LABEL = "独立阵地"
+
+/**
+ * 筛选条要列出的战区名（含「独立阵地」）。
+ *
+ * 为什么单独一个函数：groupsOf 只收真实分组名（战报的堆叠条按它画），而筛选条必须能选到
+ * 未编组的阵地 —— 两处各写一遍就出现过「花名册有这一项、编成没有」的口径分叉。
+ * 只在确实存在未编组节点时才补这一项，否则会凭空多出一个永远为空的筛选项。
+ */
+export function filterGroupsOf(nodes: Node[]): string[] {
+  const list = groupsOf(nodes)
+  if (nodes.some((node) => !node.group?.trim())) list.push(UNGROUPED_LABEL)
+  return list
+}
+
+/**
+ * 战区名 → App 的筛选键。未编组用空串（`node.group?.trim() || ""` 就是它），
+ * 因此「有没有筛选」必须用 `!== null` 判断，不能用 falsy 判断 —— 空串是合法筛选键。
+ */
+export function groupFilterKey(name: string): string {
+  return name === UNGROUPED_LABEL ? "" : name
+}
+
 export interface GroupStat {
   name: string
   total: number
@@ -322,10 +351,24 @@ export function groupStatsOf(nodes: Node[]): GroupStat[] {
   return stats
 }
 
-/** 搜索匹配：呼号 / 战区 / 国家码 / 国家名（英文大写）。 */
-export function matchesQuery(node: Node, query: string, countryName = ""): boolean {
+/**
+ * 搜索匹配：呼号 / 战区 / 国家码 / 国家名 / 备注 / 主机名。
+ *
+ * options.callsign 给定时**只按调用方允许的字段**匹配（隐私模式把真名换成了代号，
+ * 这时再拿 node.name 去比就等于把真名当成了搜索索引）。
+ */
+export function matchesQuery(
+  node: Node,
+  query: string,
+  countryName = "",
+  options?: { callsign?: string },
+): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
+  if (options?.callsign !== undefined) {
+    const allowed = [options.callsign, node.group ?? "", node.country, countryName]
+    return allowed.some((part) => part.toLowerCase().includes(q))
+  }
   const hay = [node.name, node.group ?? "", node.country, countryName, node.public_remark ?? "", node.hostname ?? ""]
   return hay.some((part) => part.toLowerCase().includes(q))
 }

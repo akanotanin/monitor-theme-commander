@@ -25,7 +25,6 @@ import {
   displayNameOf,
   fleetStatsOf,
   groupStatsOf,
-  groupsOf,
   matchesQuery,
   unitStatus,
 } from "./lib/status.ts"
@@ -74,10 +73,15 @@ export default function App() {
   }, [motion])
 
   // ── 视图与筛选 ────────────────────────────────────────────────
+  /**
+   * 当前视图。null = 「访客还没自己选过」，这时**每次都跟随站点设置**。
+   *
+   * 为什么不能 `useEffect(() => setView(c => c ?? settings.defaultView))`：设置是异步拉的，
+   * 那个 effect 会在设置到达前先跑一次（此时 defaultView 是 DEFAULTS 里的 sitmap），
+   * 把 view 钉死成 sitmap —— 之后站长设的 oob 回来也再不会生效，默认视图设置等于没有。
+   * 这里保持 null，用渲染期派生（activeView）而不是在 effect 里补写 state。
+   */
   const [view, setView] = useState<ViewId | null>(null)
-  useEffect(() => {
-    setView((current) => current ?? settings.defaultView)
-  }, [settings.defaultView])
   const activeView: ViewId = view ?? settings.defaultView
 
   const [query, setQuery] = useState("")
@@ -89,22 +93,21 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [announcement, setAnnouncement] = useState("")
-  const searchRef = useRef<HTMLInputElement | null>(null)
+  /**
+   * 搜索框 ref 必须按视图分开：三个视图的 `<section>` 常驻 DOM（靠 hidden 切换），
+   * 共用一个 ref 时 React 会把 ref 赋给「最后挂载」的那个 —— 也就是隐藏视图里的输入框，
+   * 于是 `document.activeElement.focus()` 落在 display:none 上被浏览器忽略，`/` 静默失效。
+   */
+  const searchRefSitmap = useRef<HTMLInputElement | null>(null)
+  const searchRefOob = useRef<HTMLInputElement | null>(null)
+  const searchRefRoster = useRef<HTMLInputElement | null>(null)
 
   const all = useMemo(() => nodes ?? [], [nodes])
   const stats = useMemo(() => fleetStatsOf(all), [all])
   const defcon = useMemo(() => defconOf(all), [all])
   const regionStats = useMemo(() => groupStatsOf(all), [all])
-  const groupNames = useMemo(() => groupsOf(all), [all])
+  // 编成 / 花名册的筛选条用 filterGroupsOf（含「独立阵地」）；战报的堆叠条用 regionStats。
   const alertCount = useMemo(() => alertsOf(all).length, [all])
-
-  const filtered = useMemo(() => {
-    let list = all
-    if (onlyAlerts) list = list.filter((node) => unitStatus(node) !== "ready")
-    if (groupFilter != null) list = list.filter((node) => (node.group?.trim() || "") === groupFilter)
-    if (query.trim()) list = list.filter((node) => matchesQuery(node, query, COUNTRIES[node.country]?.name ?? ""))
-    return list
-  }, [all, onlyAlerts, groupFilter, query])
 
   // ── 隐私代号与显示名 ──────────────────────────────────────────
   const signs = useMemo(() => callSignsOf(all), [all])
@@ -113,6 +116,24 @@ export default function App() {
     (node: Node) => displayNameOf(node, { privacy: settings.privacy, authed, signs }),
     [settings.privacy, authed, signs],
   )
+
+  const filtered = useMemo(() => {
+    let list = all
+    if (onlyAlerts) list = list.filter((node) => unitStatus(node) !== "ready")
+    if (groupFilter != null) list = list.filter((node) => (node.group?.trim() || "") === groupFilter)
+    if (query.trim()) {
+      // 隐私模式下只按「显示名 + 战区 + 国家」匹配：真名 / 主机名 / 备注都属于不该在
+      // 本地泄漏的信息 —— 一个叫「隐私模式」的功能不该留「输入真名能搜出机器」这个口子。
+      const privateView = settings.privacy && !authed
+      list = list.filter((node) =>
+        matchesQuery(node, query, COUNTRIES[node.country]?.name ?? "", {
+          callsign: privateView ? displayNameOf(node, { privacy: true, authed, signs }) : undefined,
+        }),
+      )
+    }
+    return list
+  }, [all, onlyAlerts, groupFilter, query, settings.privacy, authed, signs])
+
 
   // ── 值更簿与点名 ──────────────────────────────────────────────
   const watchLog = useWatchLog()
@@ -168,16 +189,25 @@ export default function App() {
   }, [meta, watchLog])
 
   // ── 战报用的机群速率采样 ──────────────────────────────────────
+  /**
+   * 只在「拿到新一帧健康数据」时采样。
+   *
+   * 为什么不能挂在 stats/nodes 上：断线（WS 与轮询都停）期间 nodes 不再更新，但 stats 是
+   * useMemo(nodes) —— 只要 nodes 引用不变就不会重算，这里也就不会重复 push。真正要防的是
+   * 「切后台回来补帧」那种一次跳很久的帧：用 lastFrameAt 做去重键，同一帧只采一次。
+   */
   const [rateSamples, setRateSamples] = useState<RateSample[]>([])
+  const lastSampleFrame = useRef(0)
   useEffect(() => {
-    if (nodes === null) return
-    const sample: RateSample = { at: Date.now(), rx: stats.rx, tx: stats.tx }
+    if (nodes === null || lastFrameAt === 0 || lastFrameAt === lastSampleFrame.current) return
+    lastSampleFrame.current = lastFrameAt
+    const sample: RateSample = { at: lastFrameAt, rx: stats.rx, tx: stats.tx }
     setRateSamples((previous) => {
       const next = previous.length >= RATE_SAMPLE_LIMIT ? previous.slice(previous.length - RATE_SAMPLE_LIMIT + 1) : [...previous]
       next.push(sample)
       return next
     })
-  }, [stats, nodes])
+  }, [lastFrameAt, stats, nodes])
 
   // ── 秒针（时钟） ──────────────────────────────────────────────
   const [now, setNow] = useState(() => Date.now())
@@ -256,16 +286,21 @@ export default function App() {
           setSelectedId(null)
           return
         }
-        if (searchRef.current && document.activeElement === searchRef.current) {
-          searchRef.current.blur()
+        // Esc 在输入框里已经先 blur 过一次（上面 typing 分支），这里再兜一次「当前视图」的搜索框。
+        const activeSearch =
+          activeView === "oob" ? searchRefOob : activeView === "roster" ? searchRefRoster : searchRefSitmap
+        if (activeSearch.current && document.activeElement === activeSearch.current) {
+          activeSearch.current.blur()
         }
         return
       }
       if (typing) return
       if (event.key === "/") {
         event.preventDefault()
-        setView("sitmap")
-        window.requestAnimationFrame(() => searchRef.current?.focus())
+        // 每个视图各有自己的搜索框（见 searchRef* 的注释）；先切过去，等那一帧渲染完再聚焦。
+        const target =
+          activeView === "oob" ? searchRefOob : activeView === "roster" ? searchRefRoster : searchRefSitmap
+        window.requestAnimationFrame(() => target.current?.focus())
         return
       }
       if (event.key === "r" || event.key === "R") {
@@ -286,7 +321,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [dismissRoll, dossierId, openDossier, rollState.phase, selectedId, startRoll])
+  }, [activeView, dismissRoll, dossierId, openDossier, rollState.phase, selectedId, startRoll])
 
   // 数据层暴露了一个未被 UI 用到的刷新入口：留一个手动重连的入口（设置面板底部）
   const refreshLink = useCallback(() => {
@@ -350,7 +385,7 @@ export default function App() {
                 onOnlyAlerts={toggleAlerts}
                 query={query}
                 onQuery={setQuery}
-                searchRef={searchRef}
+                searchRef={searchRefSitmap}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 onOpenDossier={openDossier}
@@ -380,7 +415,7 @@ export default function App() {
                 onOnlyAlerts={toggleAlerts}
                 query={query}
                 onQuery={setQuery}
-                searchRef={searchRef}
+                searchRef={searchRefOob}
                 hqName={settings.hubNode}
               />
             </section>
@@ -389,7 +424,6 @@ export default function App() {
               <RosterView
                 nodes={filtered}
                 allNodes={all}
-                groups={groupNames}
                 labelOf={labelOf}
                 onOpenDossier={openDossier}
                 groupFilter={groupFilter}
@@ -398,7 +432,7 @@ export default function App() {
                 onOnlyAlerts={toggleAlerts}
                 query={query}
                 onQuery={setQuery}
-                searchRef={searchRef}
+                searchRef={searchRefRoster}
               />
             </section>
 
@@ -431,6 +465,7 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         siteName={siteName}
+        onRefreshLink={refreshLink}
         visitorSkin={visitorSkin ?? settings.defaultSkin}
         visitorMotion={visitorMotion ?? settings.motion}
         onSkin={handleSkin}

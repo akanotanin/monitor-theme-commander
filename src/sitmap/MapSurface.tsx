@@ -12,7 +12,7 @@ import { Seal } from "../components/Seal.tsx"
 import { Minus, Plus, Target } from "../components/icons.tsx"
 import { fmtClock } from "../lib/format.ts"
 import { kmPerPx, placeNodes, type MapView, type Point, type Size } from "../lib/projection.ts"
-import { STATUS_LABEL, unitStatus } from "../lib/status.ts"
+import { STATUS_LABEL } from "../lib/status.ts"
 import type { Node } from "../lib/types.ts"
 import type { MapViewHandlers } from "./useMapView.ts"
 
@@ -340,9 +340,4 @@ export function MapSurface({
       {overlay}
     </div>
   )
-}
-
-/** 让外部（SitmapView）知道某个节点当前是否在图上 —— 用于「定位」失败时的提示。 */
-export function isOnMap(node: Node, nodes: Node[]): boolean {
-  return nodes.some((item) => item.id === node.id) && unitStatus(node) !== undefined
 }

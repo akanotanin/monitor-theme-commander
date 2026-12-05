@@ -19,9 +19,12 @@ import { ArrowRight, Flag, Search } from "../components/icons.tsx"
 import { COUNTRIES } from "../data/countries.ts"
 import { offlineSeconds } from "../lib/api.ts"
 import { cx } from "../lib/cx.ts"
-import { expiresInDays, fmtDuration, fmtRate, fmtUptime } from "../lib/format.ts"
+import { expiresInDays, fmtDuration, fmtRate, fmtUptime, trafficBase } from "../lib/format.ts"
 import {
   STATUS_LABEL,
+  UNGROUPED_LABEL,
+  groupFilterKey,
+  filterGroupsOf,
   groupStatsOf,
   ratiosOf,
   readinessOf,
@@ -52,18 +55,13 @@ export interface OrderViewProps {
 
 /* ────────────────────────────── 小工具 ────────────────────────────── */
 
-/** 流量显示口径：hub 的 traffic_base 决定 1000 / 1024。 */
-function trafficBase(node: Node): 1000 | 1024 {
-  return node.traffic_base === 1000 ? 1000 : 1024
-}
-
 function countryNameOf(code: string): string {
   return code ? (COUNTRIES[code]?.name ?? "") : ""
 }
 
 /** 编成里「无分组」这个桶的显示名与筛选键（App 的筛选键是空串）。 */
-const UNGROUPED = "独立阵地"
-const filterKeyOf = (name: string): string => (name === UNGROUPED ? "" : name)
+const UNGROUPED = UNGROUPED_LABEL
+const filterKeyOf = groupFilterKey
 
 interface GroupBlock {
   name: string
@@ -72,6 +70,8 @@ interface GroupBlock {
   rx: number
   tx: number
   alerts: number
+  /** 组内速率的显示进制（组里全 1000 才是 1000）。 */
+  base: 1000 | 1024
 }
 
 /* ────────────────────────────── 卡片 ────────────────────────────── */
@@ -249,7 +249,9 @@ export function OrderView({
         }
         if (unitStatus(node) !== "ready") alerts += 1
       }
-      result.push({ name, nodes: list, stat: stats.get(name) ?? null, rx, tx, alerts })
+      // 组内显示进制：只有组里所有与 hub 一致的节点都用 1000 时才用 1000，混编时退回 1024。
+      const allKm = list.every((node) => trafficBase(node) === 1000)
+      result.push({ name, nodes: list, stat: stats.get(name) ?? null, rx, tx, alerts, base: allKm ? 1000 : 1024 })
     }
     // 战区顺序 = 后台排序（props.groups 的顺序）；同时出现的桶按名字兜底排序。
     result.sort((a, b) => (order.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.name) ?? Number.MAX_SAFE_INTEGER))
@@ -258,6 +260,15 @@ export function OrderView({
 
   const alertCount = useMemo(() => allNodes.filter((node) => unitStatus(node) !== "ready").length, [allNodes])
   const hasFilters = Boolean(query.trim()) || groupFilter !== null || onlyAlerts
+  /** 筛选条：真实战区 + 「独立阵地」；计数按全量算（与花名册同一份口径）。 */
+  const filterChips = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const node of allNodes) {
+      const name = node.group?.trim() || UNGROUPED
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+    return filterGroupsOf(allNodes).map((name) => ({ name, total: counts.get(name) ?? 0 }))
+  }, [allNodes])
 
   return (
     <div className="oob-view view-frame" data-testid="view-oob">
@@ -274,7 +285,7 @@ export function OrderView({
           >
             全部战区 <span className="chip-count tnum">{String(allNodes.length).padStart(2, "0")}</span>
           </button>
-          {groups.map((group) => {
+          {filterChips.map((group) => {
             const key = filterKeyOf(group.name)
             return (
               <button
@@ -364,11 +375,11 @@ export function OrderView({
                     </div>
                     <div>
                       <dt>合计下行</dt>
-                      <dd className="tnum">{fmtRate(block.rx)}</dd>
+                      <dd className="tnum">{fmtRate(block.rx, block.base)}</dd>
                     </div>
                     <div>
                       <dt>合计上行</dt>
-                      <dd className="tnum">{fmtRate(block.tx)}</dd>
+                      <dd className="tnum">{fmtRate(block.tx, block.base)}</dd>
                     </div>
                     <div>
                       <dt>告警</dt>

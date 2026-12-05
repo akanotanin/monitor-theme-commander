@@ -545,3 +545,51 @@
     min-height: 236px;
   }
 }
+
+/* ───────────────────────── 触屏触摸热区（不改视觉尺寸）─────────────────────────
+ * 地图图钉 30×36、缩放按钮 26×26、chip 高 25 —— 密排军事 UI 的视觉取舍，桌面没问题，
+ * 但手指点不准（44×44 是 iOS/Android 的共同建议下限）。
+ * 这里用透明伪元素把**可点区域**撑到 44px，视觉尺寸一个像素都不动：
+ *   - .pin 的 ::after 已经被「告警呼吸」占用，所以用 ::before；
+ *   - 外扩用负 margin 抵消，不参与布局，也不会盖住相邻图钉（外扩 7px < 图钉间距）。
+ */
+@media (pointer: coarse) {
+  .pin::before {
+    content: "";
+    position: absolute;
+    inset: -6px -8px;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -6px -8px;
+    pointer-events: auto;
+  }
+
+  .map-ctl,
+  .rail-gear {
+    position: relative;
+  }
+
+  .map-ctl::before,
+  .rail-gear::before {
+    content: "";
+    position: absolute;
+    inset: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+
+  .chip,
+  .command-actions .btn {
+    position: relative;
+  }
+
+  .chip::before,
+  .command-actions .btn::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
+    pointer-events: auto;
+  }
+}
