@@ -3,6 +3,9 @@
  *
  * 只是 LineChart 的一层语义包装：第一条序列画面积、x 轴标签与 tooltip 时刻统一按
  * 站点时区从 epoch ms 格式化，调用方只需要给 times + values。
+ *
+ * 注意：x 轴是按**采样时刻**排布的。断线期间不会有采样点，所以点的疏密本身就是
+ * 「哪段时间没有数据」的证据 —— LineChart 会把 times 转成等距坐标并把空缺画成断口。
  */
 import type { ReactNode } from "react"
 import { fmtClock } from "../../lib/format.ts"
@@ -56,6 +59,7 @@ export function AreaChart({
   return (
     <LineChart
       labels={labels}
+      xTimes={times}
       series={lineSeries}
       height={height}
       format={format}

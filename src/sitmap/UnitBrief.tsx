@@ -7,7 +7,7 @@ import { Meter } from "../components/Meter.tsx"
 import { Ring } from "../components/Ring.tsx"
 import { Seal } from "../components/Seal.tsx"
 import { RegionTag, StatusTag } from "../components/StatusTag.tsx"
-import { fmtBytes, fmtDuration, fmtRate, fmtUptime, trafficRatio, trafficUsed } from "../lib/format.ts"
+import { FLEET_BASE, fmtBytes, fmtDuration, fmtRate, fmtUptime, trafficBase, trafficRatio, trafficUsed } from "../lib/format.ts"
 import { offlineSeconds } from "../lib/api.ts"
 import { COUNTRIES } from "../data/countries.ts"
 import {
@@ -21,10 +21,6 @@ import {
   type GroupStat,
 } from "../lib/status.ts"
 import type { Node } from "../lib/types.ts"
-
-function baseOf(node: Node): 1000 | 1024 {
-  return node.traffic_base === 1000 ? 1000 : 1024
-}
 
 function countryName(code: string): string {
   return COUNTRIES[code]?.name ?? ""
@@ -42,7 +38,6 @@ export interface BriefSummaryProps {
 
 export function BriefSummary({ stats, defcon, groups, onGroup, onAlerts }: BriefSummaryProps) {
   const counts = stats.counts
-  const monthBase = 1024
   return (
     <aside className="brief" aria-label="态势简报" data-testid="unit-brief">
       <div className="brief-head">
@@ -88,15 +83,15 @@ export function BriefSummary({ stats, defcon, groups, onGroup, onAlerts }: Brief
         </div>
         <div className="brief-rates">
           <span className="brief-rate">
-            <strong className="tnum">{fmtRate(stats.rx, monthBase)}</strong>
+            <strong className="tnum">{fmtRate(stats.rx, FLEET_BASE)}</strong>
             <span>全境下行 RX</span>
           </span>
           <span className="brief-rate">
-            <strong className="tnum">{fmtRate(stats.tx, monthBase)}</strong>
+            <strong className="tnum">{fmtRate(stats.tx, FLEET_BASE)}</strong>
             <span>全境上行 TX</span>
           </span>
           <span className="brief-rate">
-            <strong className="tnum">{fmtBytes(stats.monthUsed, monthBase)}</strong>
+            <strong className="tnum">{fmtBytes(stats.monthUsed, FLEET_BASE)}</strong>
             <span>本月流量</span>
           </span>
         </div>
@@ -149,7 +144,7 @@ export function BriefUnit({ node, label, hq, onOpenDossier, onFocus, onClear }: 
   const readiness = readinessOf(node)
   const ratios = ratiosOf(node)
   const metrics = node.metrics
-  const base = baseOf(node)
+  const base = trafficBase(node)
   const quota = trafficRatio(node)
   const used = trafficUsed(node)
   const offline = offlineSeconds(node)
@@ -247,7 +242,7 @@ export function BriefUnit({ node, label, hq, onOpenDossier, onFocus, onClear }: 
           </span>
           <span className="unit-fact">
             <span>核心 / 内存</span>
-            <strong>{node.cpu_cores ? `${node.cpu_cores} 核 · ${fmtBytes(node.mem_total, base)}` : "—"}</strong>
+            <strong>{node.cpu_cores ? `${node.cpu_cores} 核 · ${fmtBytes(node.mem_total, 1024)}` : "—"}</strong>
           </span>
         </div>
       </section>

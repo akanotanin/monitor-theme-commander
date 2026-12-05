@@ -31,6 +31,7 @@ import {
   fmtMoney,
   fmtRate,
   fmtUptime,
+  trafficBase,
   trafficRatio,
   trafficUsed,
 } from "../lib/format.ts"
@@ -83,10 +84,6 @@ const TRAFFIC_MODE_LABEL: Record<string, string> = {
   down: "仅计下行",
   rx: "仅计下行",
   tx: "仅计上行",
-}
-
-function trafficBase(node: Node): 1000 | 1024 {
-  return node.traffic_base === 1000 ? 1000 : 1024
 }
 
 function ratioPct(value: number, total: number): number | null {
@@ -194,6 +191,7 @@ function DossierHistoryBody({
   const metricsQuery = useNodeHistory(node.id, range, "metrics")
   const pingQuery = useNodeHistory(node.id, range, "ping")
 
+  const base = trafficBase(node)
   const points = metricsQuery.data?.metrics ?? []
   const labels = points.map((point) => historyLabel(point.ts, range.hours))
   const memTotal = node.metrics?.mem_total ?? node.mem_total
@@ -414,7 +412,7 @@ function DossierHistoryBody({
         />
       </ChartBlock>
 
-      <ChartBlock label="网络速率" hint={lastPoint ? `↓ ${fmtRate(lastPoint.net_rx)}` : undefined}>
+      <ChartBlock label="网络速率" hint={lastPoint ? `↓ ${fmtRate(lastPoint.net_rx, base)}` : undefined}>
         <LineChart
           labels={labels}
           series={[
@@ -422,9 +420,9 @@ function DossierHistoryBody({
             { label: "上行 TX", values: txValues, tone: "brass" },
           ]}
           height={CHART_HEIGHT}
-          format={(value) => fmtRate(value)}
-          formatAxis={(value) => fmtBytes(value, 1024, 1).replace(" ", "")}
-          ariaLabel={`网络速率历史曲线，${range.label}窗口，下行峰值 ${fmtRate(peak(rxValues))}，上行峰值 ${fmtRate(peak(txValues))}。`}
+          format={(value) => fmtRate(value, base)}
+          formatAxis={(value) => fmtBytes(value, base, 1).replace(" ", "")}
+          ariaLabel={`网络速率历史曲线，${range.label}窗口，下行峰值 ${fmtRate(peak(rxValues), base)}，上行峰值 ${fmtRate(peak(txValues), base)}。`}
           tipTitle={tipTitle}
           testId="dossier-chart"
         />
@@ -662,13 +660,13 @@ function DossierSheet({
                 <div className="meter dossier-rate">
                   <div className="meter-head">
                     <span className="meter-label">网络吞吐</span>
-                    <span className="meter-value tnum">↓ {fmtRate(netRx)}</span>
+                    <span className="meter-value tnum">↓ {fmtRate(netRx, base)}</span>
                   </div>
                   <div className="dossier-rate-track" aria-hidden="true">
                     <i style={{ width: `${rxShare}%`, background: "var(--ready)" }} />
                     <i style={{ width: `${txShare}%`, background: "var(--brass)" }} />
                   </div>
-                  <p className="meter-hint">上行 TX {fmtRate(netTx)}</p>
+                  <p className="meter-hint">上行 TX {fmtRate(netTx, base)}</p>
                 </div>
               </div>
               <div className="dossier-live-side">

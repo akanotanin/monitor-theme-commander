@@ -39,6 +39,13 @@ export interface LineSeries {
 export interface LineChartProps {
   /** x 轴时刻文案，与点等长。 */
   labels: string[]
+  /**
+   * x 轴的真实时刻（epoch ms），与点等长。
+   *
+   * 给了就按时间比例排布：断线/停更期间的点距会被拉开，露出的空档就是「那段时间没数据」。
+   * 不给则按索引等距（历史曲线接口已经按 hours 分桶，等距是它的正确语义）。
+   */
+  xTimes?: number[]
   series: LineSeries[]
   /** y 轴下限，默认 0。 */
   min?: number
@@ -64,6 +71,7 @@ const DEFAULT_AXIS = (value: number): string => (Math.abs(value) >= 10 ? String(
 
 export function LineChart({
   labels,
+  xTimes,
   series,
   min = 0,
   max,
@@ -113,7 +121,26 @@ export function LineChart({
   const plotWidth = Math.max(20, width - pad.left - pad.right)
   const plotHeight = Math.max(20, height - pad.top - pad.bottom)
   const step = count > 1 ? plotWidth / (count - 1) : 0
-  const xAt = (index: number): number => (count > 1 ? pad.left + step * index : pad.left + plotWidth / 2)
+  /** 按真实时刻映射（有 xTimes 时）：线性插值到绘图区宽度。 */
+  const xByTime = ((): ((index: number) => number) | null => {
+    if (!xTimes || xTimes.length < 2) return null
+    let tMin = Infinity
+    let tMax = -Infinity
+    for (const ms of xTimes) {
+      if (!Number.isFinite(ms)) continue
+      if (ms < tMin) tMin = ms
+      if (ms > tMax) tMax = ms
+    }
+    if (!(tMax > tMin)) return null
+    const span = tMax - tMin
+    return (index: number): number => {
+      const ms = xTimes[index]
+      if (!Number.isFinite(ms)) return pad.left
+      return pad.left + ((ms - tMin) / span) * plotWidth
+    }
+  })()
+  const xAt = (index: number): number =>
+    xByTime ? xByTime(index) : count > 1 ? pad.left + step * index : pad.left + plotWidth / 2
   const yAt = (value: number): number =>
     pad.top + plotHeight - ((clamp(value, yMin, yMax) - yMin) / (yMax - yMin)) * plotHeight
   const baseline = pad.top + plotHeight
@@ -124,6 +151,28 @@ export function LineChart({
     const box = event.currentTarget.getBoundingClientRect()
     if (box.width <= 0) return
     const ratio = clamp((event.clientX - box.left) / box.width, 0, 1)
+    if (xByTime) {
+      // 时间轴：把指针位置反解成时刻，再找最近的采样点（不能按索引四舍五入）。
+      let tMin = Infinity
+      let tMax = -Infinity
+      for (const ms of xTimes!) {
+        if (!Number.isFinite(ms)) continue
+        if (ms < tMin) tMin = ms
+        if (ms > tMax) tMax = ms
+      }
+      const target = tMin + ratio * (tMax - tMin)
+      let best = 0
+      let bestGap = Infinity
+      for (let i = 0; i < xTimes!.length; i += 1) {
+        const gap = Math.abs(xTimes![i] - target)
+        if (gap < bestGap) {
+          bestGap = gap
+          best = i
+        }
+      }
+      setHover(best)
+      return
+    }
     setHover(count > 1 ? Math.round(ratio * (count - 1)) : 0)
   }
 

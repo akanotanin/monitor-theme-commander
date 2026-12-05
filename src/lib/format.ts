@@ -14,7 +14,9 @@
 import type { Node } from "./types.ts"
 
 /** 1024 进制下的单位；1000 进制沿用同一套字（与 df -h / 商家流量口径一致）。 */
-const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const
+// 补到 EB / ZB：机器配额到此为止，但流量累计字段在老 hub 上可能溢出到 PB 以上，
+// 只到 PB 时会显示成「1024 PB」这种不存在的单位。
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"] as const
 const LAST_UNIT = BYTE_UNITS.length - 1
 
 const pad2 = (value: number): string => String(value).padStart(2, "0")
@@ -37,6 +39,9 @@ export function fmtBytes(bytes: number, base: 1000 | 1024 = 1024, digits?: numbe
     places = digits === undefined ? (value >= 100 ? 0 : 1) : places
     text = value.toFixed(places)
   }
+  // 顶级单位（YB = 1024^8，已经是 IEEE 754 双精度能表示的极限区）不再进位，
+  // 显示原始倍数：宁可看到「1024.0 YB」也不编一个更大的假单位出来。
+  if (index === LAST_UNIT && Number(text) >= base) text = value.toFixed(1)
   return `${text} ${BYTE_UNITS[index]}`
 }
 
@@ -212,6 +217,25 @@ export function fmtNumber(n: number, digits?: number): string {
 }
 
 /* ────────────────────────────── 派生读数 ────────────────────────────── */
+
+/**
+ * 跨机汇总（全境速率、全境本月流量）的显示进制。
+ *
+ * 这里是**汇总值**，没有单一节点的 traffic_base 可用：不同机器可能一个是 1000 一个是 1024。
+ * 固定 1024 是刻意的取舍 —— 与内存/磁盘口径一致，且不会因为某台机器改了口径让总数跳变。
+ * 单机读数一律走 trafficBase(node)（跟随 hub）。
+ */
+export const FLEET_BASE = 1024 as const
+
+/**
+ * 流量/速率的显示进制：hub 的 traffic_base（1000 或 1024），缺省 1024。
+ *
+ * 全站唯一一份 —— 各视图各写一行 `node.traffic_base === 1000 ? 1000 : 1024` 时，
+ * 改口径就一定会漏掉某处。内存/磁盘这类固定口径的读数不要用它，直接 1024。
+ */
+export function trafficBase(node: Pick<Node, "traffic_base">): 1000 | 1024 {
+  return node.traffic_base === 1000 ? 1000 : 1024
+}
 
 /** 北京日历日的零时刻（epoch ms）：到期天数按「日历日」算，不按小时差。 */
 function calendarDay(ms: number): number {

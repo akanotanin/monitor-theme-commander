@@ -16,13 +16,15 @@ import { ChartEmpty, Plate } from "../components/charts/ChartFrame.tsx"
 import type { ChartTone } from "../components/charts/chartUtils.ts"
 import { HBar } from "../components/charts/HBar.tsx"
 import { StackedBar } from "../components/charts/StackedBar.tsx"
-import { fmtBytes, fmtClock, fmtDate, fmtRate, expiresInDays, trafficRatio, trafficUsed } from "../lib/format.ts"
+import { FLEET_BASE, fmtBytes, fmtClock, fmtDate, fmtRate, expiresInDays, trafficBase, trafficRatio, trafficUsed } from "../lib/format.ts"
 import { rangesFor, useNodeHistory, type RangeSpec } from "../lib/history.ts"
 import { LOG_LABEL, LOG_TONE, type LogEntry } from "../lib/log.ts"
 import type { Motion, ViewId } from "../lib/settings.ts"
 import {
   STATUS_LABEL,
   STATUS_LIST,
+  UNGROUPED_LABEL,
+  groupFilterKey,
   readinessOf,
   unitStatus,
   type Defcon,
@@ -58,7 +60,7 @@ export interface SitrepViewProps {
 
 /* ────────────────────────────── 小工具 ────────────────────────────── */
 
-const UNGROUPED = "独立阵地"
+const UNGROUPED = UNGROUPED_LABEL
 
 const STATUS_TONE: Record<UnitStatus, ChartTone> = {
   ready: "ready",
@@ -68,7 +70,7 @@ const STATUS_TONE: Record<UnitStatus, ChartTone> = {
 }
 
 /** 速率轴刻度：用 B/KB/MB 的紧凑写法，避免轴标签把绘图区挤没。 */
-const axisRate = (value: number): string => fmtBytes(value, 1024, 1).replace(" ", "")
+const axisRate = (value: number): string => fmtBytes(value, FLEET_BASE, 1).replace(" ", "")
 
 /** 在线阵地 CPU 五档。 */
 const CPU_BUCKETS: Array<{ label: string; limit: number; tone: ChartTone }> = [
@@ -78,10 +80,6 @@ const CPU_BUCKETS: Array<{ label: string; limit: number; tone: ChartTone }> = [
   { label: "75–90", limit: 90, tone: "warn" },
   { label: "90–100", limit: 100, tone: "alert" },
 ]
-
-function trafficBase(node: Node): 1000 | 1024 {
-  return node.traffic_base === 1000 ? 1000 : 1024
-}
 
 /* ────────────────────────────── 联络损耗（仅配置了线路时挂载） ────────────────────────────── */
 
@@ -235,7 +233,7 @@ export function SitrepView({
   const latest = samples.length > 0 ? samples[samples.length - 1] : null
   const rateAria =
     samples.length > 0
-      ? `近三分钟机群速率：下行峰值 ${fmtRate(peakRx)}，上行峰值 ${fmtRate(peakTx)}。`
+      ? `近三分钟机群速率：下行峰值 ${fmtRate(peakRx, FLEET_BASE)}，上行峰值 ${fmtRate(peakTx, FLEET_BASE)}。`
       : "近三分钟机群速率：样本积累中。"
 
   /* ── ③ 负载分布 ── */
@@ -353,15 +351,15 @@ export function SitrepView({
             <ul className="hero-extra">
               <li>
                 <span>全境下行 RX</span>
-                <strong className="tnum">{fmtRate(stats.rx)}</strong>
+                <strong className="tnum">{fmtRate(stats.rx, FLEET_BASE)}</strong>
               </li>
               <li>
                 <span>全境上行 TX</span>
-                <strong className="tnum">{fmtRate(stats.tx)}</strong>
+                <strong className="tnum">{fmtRate(stats.tx, FLEET_BASE)}</strong>
               </li>
               <li>
                 <span>本月流量</span>
-                <strong className="tnum">{fmtBytes(stats.monthUsed, 1024)}</strong>
+                <strong className="tnum">{fmtBytes(stats.monthUsed, FLEET_BASE)}</strong>
               </li>
               <li>
                 <span>压力最大</span>
@@ -391,18 +389,18 @@ export function SitrepView({
             ]}
             meta={
               <span className="tnum">
-                RX {fmtRate(latest?.rx ?? stats.rx)} · TX {fmtRate(latest?.tx ?? stats.tx)}
+                RX {fmtRate(latest?.rx ?? stats.rx, FLEET_BASE)} · TX {fmtRate(latest?.tx ?? stats.tx, FLEET_BASE)}
               </span>
             }
             testId="sitrep-rate"
-            hint="本次值守挂载以来约每 2 秒采样一次，上限 90 点（约 3 分钟）。"
+            hint="本次值守挂载以来约每 2 秒采样一次，上限 90 点。x 轴按真实时刻排布 —— 断线期间会留出空档。"
           >
             {samples.length < 8 ? (
               <div className="rate-pending" data-testid="sitrep-rate-pending">
                 <div className="rate-pending-main">
                   <span className="kicker">CURRENT THROUGHPUT</span>
-                  <strong className="tnum">{fmtRate(latest?.rx ?? stats.rx)}</strong>
-                  <span className="rate-pending-sub">下行 RX · 上行 {fmtRate(latest?.tx ?? stats.tx)}</span>
+                  <strong className="tnum">{fmtRate(latest?.rx ?? stats.rx, FLEET_BASE)}</strong>
+                  <span className="rate-pending-sub">下行 RX · 上行 {fmtRate(latest?.tx ?? stats.tx, FLEET_BASE)}</span>
                 </div>
                 <p className="rate-pending-hint">
                   本次值守样本积累中（{samples.length}/8）—— 至少 8 帧才画趋势，免得半截面积图像一块绿板。
@@ -457,7 +455,7 @@ export function SitrepView({
             <StackedBar
               rows={stackRows}
               ariaLabel={`各战区战备构成，共 ${groups.length} 个战区。`}
-              onActivate={(name) => onGroupFilter(name === UNGROUPED ? "" : name)}
+              onActivate={(name) => onGroupFilter(groupFilterKey(name))}
               testId="sitrep-groups-chart"
               emptyTitle="暂无编成数据"
               emptyHint="hub 里还没有带分组的阵地。"
@@ -469,7 +467,7 @@ export function SitrepView({
             kicker="TRAFFIC & QUOTA · 05"
             title="配额与流量"
             className="plate-traffic"
-            meta={<span className="tnum">全境 {fmtBytes(stats.monthUsed, 1024)}</span>}
+            meta={<span className="tnum">全境 {fmtBytes(stats.monthUsed, FLEET_BASE)}</span>}
             testId="sitrep-traffic"
             hint="本月流量 Top 5；未设配额的阵地不画配额条。"
           >

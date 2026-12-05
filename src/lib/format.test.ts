@@ -90,6 +90,12 @@ assert.equal(fmtRate(21.2 * KIB ** 2), "21.2 MB/s")
 assert.equal(fmtRate(Number.NaN), "—")
 assert.equal(fmtRate(-1), "—")
 assert.equal(fmtRate(1000, 1000), "1.0 KB/s")
+// 单位上限：流量累计字段在老 hub 上可能超过 PB，绝不能显示成「1024 PB」这种不存在的单位。
+assert.equal(fmtBytes(1024 ** 5), "1.0 PB")
+assert.equal(fmtBytes(1024 ** 6), "1.0 EB")
+assert.equal(fmtBytes(1024 ** 7), "1.0 ZB")
+assert.equal(fmtBytes(1000 ** 6, 1000), "1.0 EB", "1000 进制同样到 EB")
+assert.ok(!fmtBytes(1024 ** 6).includes("1024"), "超 PB 不再显示 1024 PB")
 console.log("fmtRate")
 
 assert.equal(fmtPct(75.4), "75%")
