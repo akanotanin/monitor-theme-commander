@@ -13,12 +13,18 @@
  * useMapView 与 MapCanvas 复用，避免「fit 怎么算」在两处各写一遍而漂移。
  */
 import { COUNTRIES } from "../data/countries.ts"
+import type { CityPoint } from "../data/cities.ts"
+import { cityOf } from "./geocode.ts"
 
 export type MapView = { scale: number; tx: number; ty: number }
 export type Size = { w: number; h: number }
 export type Point = { x: number; y: number }
 /** placeNodes 只关心这两个字段，不 import Node 类型，避免和 types.ts 的所有权纠缠。 */
-export type PlaceableNode = { id: number; country: string }
+/**
+ * placeNodes 只关心这三个字段，不 import Node 类型，避免和 types.ts 的所有权纠缠。
+ * `name` 可选：缺省时按 country 摆点（老行为），给了才尝试按城市名精确定位。
+ */
+export type PlaceableNode = { id: number; country: string; name?: string }
 
 /** 世界逻辑宽度：1000 个世界单位（DESIGN §4.1）。 */
 const WORLD_WIDTH = 1000
@@ -125,11 +131,15 @@ export function unproject(x: number, y: number, size: Size, view: MapView): { lo
 /** 黄金角：同国多个阵地围着国家中心点散开时，用黄金角螺旋保证「确定、均匀、不重叠」。 */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 /** 第 k 个偏移的半径 = 17 * √k px；屏幕上始终是像素，所以放缩时不会互相压住。 */
+const CITY_STACK_PX = 22
 const SPIRAL_STEP_PX = 17
 
 /**
- * 把节点摆到国家中心点上；同一国家的第 k 个节点沿黄金角螺旋偏移。
- * country 为空 / 不在 COUNTRIES 里的节点不进 placed，交给 unplotted（地图桌左下角「未定位」抽屉）。
+ * 把节点摆到它自己的城市（认得出来时）或国家中心点上；
+ * 同一坐标上的多个节点沿黄金角螺旋偏移。
+ *
+ * 坐标优先级：节点名里的城市（lib/geocode.ts）> 国家中心点（data/countries.ts）。
+ * 只按国家摆会把所有美国机器堆在堪萨斯，实测偏差可达 80+px（见 data/cities.ts）。
  */
 export function placeNodes(
   nodes: readonly PlaceableNode[],
@@ -138,8 +148,21 @@ export function placeNodes(
 ): { placed: Map<number, Point>; unplotted: number[] } {
   const groups = new Map<string, number[]>()
   const unplotted: number[] = []
+  /** 城市命中时的精确坐标；没命中才回退到国家中心点。 */
+  const exact = new Map<number, CityPoint>()
+
   for (const node of nodes) {
     const code = typeof node.country === "string" ? node.country.trim().toUpperCase() : ""
+    const city = cityOf(node.name ?? "", code)
+    if (city) {
+      exact.set(node.id, city)
+      // 用城市坐标做去重键：同一城市多台机器仍然要螺旋散开。
+      const key = `city:${city.lat.toFixed(3)},${city.lon.toFixed(3)}`
+      const group = groups.get(key)
+      if (group === undefined) groups.set(key, [node.id])
+      else group.push(node.id)
+      continue
+    }
     if (code === "" || COUNTRIES[code] === undefined) {
       unplotted.push(node.id)
       continue
@@ -151,13 +174,31 @@ export function placeNodes(
 
   const placed = new Map<number, Point>()
   for (const [code, ids] of groups) {
-    const center = COUNTRIES[code]
+    // 组的锚点：城市组用该城市坐标，国家组用国家中心点。
+    const center: { lat: number; lon: number } =
+      code.startsWith("city:") ? (exact.get(ids[0]) as CityPoint) : COUNTRIES[code]
     const base = project(center.lon, center.lat, size, view)
-    // 同国节点按 id 排序后分配第 k 位：输入顺序不同也得到同一张图，点名/选中不会跳位。
+    // 同组节点按 id 排序后分配第 k 位：输入顺序不同也得到同一张图，点名/选中不会跳位。
     ids.sort((a, b) => a - b)
+    /**
+     * 同城第 k 台的偏移。
+     *
+     * 城市组（同一个 Incl. 城市）用**紧凑竖向摞列**：标签一律摆在图钉右侧，
+     * 竖向每 22px 一台，正好是标签高度的 2/3，三个标签能并排放下而不打架。
+     * 用黄金角螺旋的话，三台机会散在半径 20~35px 的一圈里，
+     * 每个方向都「够到一点」，结果谁的标签都放不下 —— 实测首尔三台必然重叠。
+     *
+     * 国家组（认不出城市）仍用黄金角螺旋：那批机器本来就没有精确位置，
+     * 螺旋能保证它们在地图上是「一片散点」而不是一根竖线。
+     */
+    const isCity = code.startsWith("city:")
     for (let k = 0; k < ids.length; k++) {
       if (k === 0) {
         placed.set(ids[0], { x: base.x, y: base.y })
+        continue
+      }
+      if (isCity) {
+        placed.set(ids[k], { x: base.x, y: base.y + k * CITY_STACK_PX })
         continue
       }
       const radius = SPIRAL_STEP_PX * Math.sqrt(k)
