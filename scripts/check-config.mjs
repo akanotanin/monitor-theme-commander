@@ -542,14 +542,14 @@ if (!exists("src")) {
 /* ────────────────────────────── 9. 文档与发布物 ────────────────────────────── */
 
 section("文档与发布物")
-for (const rel of ["README.md", "RELEASE_NOTES-2.0.0.md", "THIRD-PARTY.md", "FONTS.md", "LICENSE"]) {
+for (const rel of ["README.md", "THIRD-PARTY.md", "FONTS.md", "LICENSE"]) {
   if (!exists(rel)) fail(rel, "不存在（发布物的一部分，不能漏）")
   else if (readText(rel).trim().length < 20) fail(rel, "内容过短（≤20 字符，像是占位）")
   else pass(rel)
 }
 if (!exists("preview.png")) {
-  if (PACKAGE_MODE) fail("preview.png", "打包前必须产出根目录 preview.png（npm run shot -- --preview）")
-  else warn("preview.png", "还没产出（UI 完成后 npm run shot -- --preview 生成；--package 模式会 FAIL）")
+  if (PACKAGE_MODE) fail("preview.png", "打包前必须产出根目录 preview.png（npm run shot && npm run poster）")
+  else warn("preview.png", "还没产出（UI 完成后 npm run shot && npm run poster 生成；--package 模式会 FAIL）")
 } else {
   const size = pngSize("preview.png")
   if (!size) fail("preview.png", "不是合法 PNG")
@@ -570,7 +570,7 @@ for (const rel of [".github/workflows/ci.yml", ".github/workflows/release.yml"])
   if (rel.endsWith("ci.yml") && !text.includes("npm run verify")) warn("ci.yml 内容", "没出现 `npm run verify`（CI 应只记一个入口）")
   if (rel.endsWith("release.yml")) {
     if (!text.includes("npm run package")) warn("release.yml 内容", "没出现 `npm run package`")
-    if (!/RELEASE_NOTES/u.test(text)) warn("release.yml 内容", "没引用 RELEASE_NOTES-<tag>.md")
+    if (!/(RELEASE_NOTES|generate-notes)/u.test(text)) warn("release.yml 内容", "发布说明既没引用 RELEASE_NOTES-<tag>.md，也没开 --generate-notes")
     if (!/(=~|\^\d|X\.Y\.Z)/u.test(text)) warn("release.yml 内容", "没看到 tag 形如 X.Y.Z 的校验")
   }
 }

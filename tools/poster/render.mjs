@@ -24,6 +24,9 @@ const CACHE = join(HERE, ".cache")
 const SHOTS = join(ROOT, "shots")
 const PREVIEW = join(ROOT, "preview.png")
 
+/** 版本号从 theme.json 读，海报上不用再手写（2.0.0 → 2.0.4 曾漏改三处）。 */
+const VERSION = JSON.parse(readFileSync(join(ROOT, "theme.json"), "utf8")).version ?? ""
+
 function need(file) {
   if (!existsSync(file)) {
     console.error(`poster: 缺少 ${file}；先跑 npm run shot`)
@@ -55,7 +58,7 @@ execFileSync(
     "--window-size=1600,900",
     "--virtual-time-budget=4000",
     `--screenshot=${PREVIEW}`,
-    pathToFileURL(join(HERE, "poster.html")).href,
+    `${pathToFileURL(join(HERE, "poster.html")).href}${VERSION ? `?ver=${encodeURIComponent(VERSION)}` : ""}`,
   ],
   { stdio: ["ignore", "ignore", "pipe"], timeout: 60_000 },
 )

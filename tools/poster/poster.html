@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <title>Commander 2.0.0 preview</title>
+    <title>Commander preview</title>
     <style>
       @font-face {
         font-family: "Barlow Condensed";
@@ -441,7 +441,7 @@
 
       <div class="topline">
         <span><b>COMMANDER</b> · 战情指挥所 · FIELD COMMAND POST</span>
-        <span>MONITOR THEME / MINIMAL PROBE · 2.0.0</span>
+        <span>MONITOR THEME / MINIMAL PROBE · <span data-ver></span></span>
       </div>
 
       <div class="left">
@@ -511,12 +511,17 @@
       </div>
 
       <div class="foot">
-        <span><b>COMMANDER</b> 2.0.0</span>
+        <span><b>COMMANDER</b> <span data-ver></span></span>
         <span>·</span>
         <span>极简探针（Monitor）主题</span>
         <span>·</span>
         <span>github.com/akanotanin/monitor-theme-commander</span>
       </div>
     </div>
+    <!-- 版本号由 render.mjs 通过 ?ver= 传入，避免硬编码后忘了改（2.0.0 → 2.0.4 曾漏改三处）。 -->
+    <script>
+      const ver = new URLSearchParams(location.search).get("ver")
+      if (ver) document.querySelectorAll("[data-ver]").forEach((el) => (el.textContent = ver))
+    </script>
   </body>
 </html>

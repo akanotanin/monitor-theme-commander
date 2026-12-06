@@ -144,10 +144,23 @@ function collectEntries(root) {
     return { entries, warnings, missing, stale: stale.slice(0, 8), staleTotal: stale.length }
   }
 
-  // preview.png 比 dist 旧 → 可能截的是上一版站点（WARN：允许先 build 再单独截图）。
+  // preview.png 是海报合成产物：比任何一张输入实拍或模板旧，就说明改完没重跑 poster。
+  // （以前这里对着 dist 比，但 `npm run package` 自己会重建 dist，每次都会假报警；
+  //  真正的链条是 dist → shots → preview，dist 那一环由上面的 stale 检查负责。）
   const previewTime = mtimeOf(join(root, "preview.png"))
-  if (previewTime > 0 && distTime > 0 && previewTime < distTime) {
-    warnings.push("preview.png 比 dist/index.html 旧：可能是上一版截图，建议 npm run build 后重跑 npm run shot -- --preview")
+  if (previewTime > 0) {
+    const sources = [
+      join(root, "shots/desktop-night.png"),
+      join(root, "shots/desktop-paper.png"),
+      join(root, "shots/rollcall.png"),
+      join(root, "tools/poster/poster.html"),
+      join(root, "tools/poster/render.mjs"),
+    ].filter((file) => existsSync(file))
+    const staleSources = sources.filter((file) => mtimeOf(file) > previewTime)
+    if (staleSources.length > 0) {
+      const names = staleSources.map((file) => relative(root, file).replaceAll("\\", "/"))
+      warnings.push(`preview.png 比 ${names.join("、")} 旧：重跑 npm run poster 合成封面`)
+    }
   }
 
   return { entries, warnings, missing, stale: [], staleTotal: 0 }
@@ -261,7 +274,7 @@ function buildPackage(root) {
   if (missing.length > 0) {
     throw new Error(
       `打包缺少文件：${missing.join(", ")}\n` +
-        `先跑 npm run build（dist/）、npm run shot -- --preview（preview.png），并确认 theme.json / THIRD-PARTY.md / FONTS.md / LICENSE 已就位。`,
+        `先跑 npm run build（dist/）、npm run shot && npm run poster（preview.png），并确认 theme.json / THIRD-PARTY.md / FONTS.md / LICENSE 已就位。`,
     )
   }
   if (stale.length > 0) {

@@ -10,7 +10,9 @@
  *   dossier.png        1440×900  单机档案（含历史图表）
  *   mobile.png         390×844   手机竖屏
  *   rollcall.png       1440×900  点名完成瞬间（结果印章）
- *   --preview          额外写根目录 preview.png（1600×900，默认视图首屏，打包用）
+ *   --preview          额外写 1600×900 首屏裸截（默认 shots/preview-raw.png，**不是**根目录
+ *                      preview.png）。封面 preview.png 由 `npm run poster` 合成海报产出；
+ *                      前台再接受 `--preview-out=` 指定路径，但别指到根目录（会覆盖海报）。
  *
  * 截图前一律等「数据就绪」：图钉数 = /api/nodes 的节点数 且 链路灯 LIVE；再等
  * document.fonts.ready，避免字体没换上就截（截出来是回退字体）。
@@ -25,7 +27,7 @@
  * 退出码：截图全成功 0；dist 缺失 / 元素等不到 / 写入失败 1。
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
-import { join, relative, resolve } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
 import { openPage, ROOT, sleep } from "./lib/cdp.mjs"
 import { startMockHub } from "./lib/mockhub.mjs"
 import { distStaleness } from "./lib/build-info.mjs"
@@ -40,7 +42,7 @@ function parseArgs(argv) {
     keep: false,
     headed: false,
     preview: false,
-    previewOut: join(ROOT, "preview.png"),
+    previewOut: join(ROOT, "shots", "preview-raw.png"),
     mockArgs: [],
     timeout: 30_000,
   }
@@ -64,10 +66,22 @@ function parseArgs(argv) {
       case "--preview":
         opts.preview = true
         break
-      case "--preview-out":
+      case "--preview-out": {
         opts.preview = true
-        opts.previewOut = resolve(ROOT, inline ?? "preview.png")
+        const target = resolve(ROOT, inline ?? "shots/preview-raw.png")
+        // 根目录 preview.png 是打包进 theme.tar.gz 的封面海报（npm run poster 产出，
+        // 左侧字标 + 四卖点 + 三张实拍拼图）。用裸截覆盖它 = 封面退化成一张糊掉的
+        // 整屏截图，2.0.1–2.0.4 就是这么丢的。这里直接拒写。
+        if (target === join(ROOT, "preview.png")) {
+          process.stderr.write(
+            "shot: --preview-out 不能指向根目录 preview.png（那是 npm run poster 的封面海报）；\n" +
+              "裸截请用 shots/preview-raw.png，需要封面请跑 npm run poster。\n",
+          )
+          process.exit(2)
+        }
+        opts.previewOut = target
         break
+      }
       case "--mock-args":
         opts.mockArgs = (inline ?? "").split(/\s+/u).filter(Boolean)
         break
@@ -326,6 +340,7 @@ async function main() {
       await resetVisitor({ skin: "night" })
       await waitReady(nodeCount, opts.timeout)
       const file = opts.previewOut
+      mkdirSync(dirname(file), { recursive: true })
       const png = { bytes: 0 }
       await waitFonts()
       await sleep(300)

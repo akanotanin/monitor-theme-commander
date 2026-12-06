@@ -43,6 +43,10 @@ jobs:
             echo "::error::tag 必须是 X.Y.Z（或 vX.Y.Z），当前是 ${tag}"
             exit 1
           fi
+          # 发布说明是可选的：根目录有 RELEASE_NOTES-<version>.md 就用它，
+          # 没有就让 gh 按提交记录自动生成（--generate-notes）。
+          # 不再强制每版一份：v2.0.x 的 RELEASE_NOTES-*.md 会在仓库根目录堆成一排，
+          # 文件列表里分不清哪个是文档、哪个是历史。
           notes=""
           for candidate in "RELEASE_NOTES-${version}.md" "RELEASE_NOTES-${tag}.md"; do
             if [[ -f "$candidate" ]]; then
@@ -50,14 +54,14 @@ jobs:
               break
             fi
           done
-          if [[ -z "$notes" ]]; then
-            echo "::error::缺少发布说明 RELEASE_NOTES-${version}.md（tag=${tag}）"
-            exit 1
-          fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "notes=${notes}" >> "$GITHUB_OUTPUT"
-          echo "发布 $tag（版本 $version），说明文件 $notes"
+          if [[ -n "$notes" ]]; then
+            echo "发布 $tag（版本 $version），说明文件 $notes"
+          else
+            echo "发布 $tag（版本 $version），说明由 GitHub 按提交记录生成"
+          fi
 
       # npm run package = build + check + budget + scripts/package.mjs
       # → release/theme.tar.gz（确定性 ustar+gzip）与 release/theme.tar.gz.sha256
@@ -76,10 +80,16 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NOTES: ${{ steps.meta.outputs.notes }}
         run: |
           set -euo pipefail
-          gh release create "${{ steps.meta.outputs.tag }}" \
-            --title "COMMANDER ${{ steps.meta.outputs.tag }}" \
-            --notes-file "${{ steps.meta.outputs.notes }}" \
-            release/theme.tar.gz \
-            release/theme.tar.gz.sha256
+          # 有手写说明就用它，否则交给 GitHub 按提交记录生成。
+          # 用参数数组：空的 --notes-file "" 会被 gh 当成文件名而失败。
+          args=(release create "$TAG" --title "COMMANDER $TAG")
+          if [[ -n "$NOTES" ]]; then
+            args+=(--notes-file "$NOTES")
+          else
+            args+=(--generate-notes)
+          fi
+          gh "${args[@]}" release/theme.tar.gz release/theme.tar.gz.sha256
