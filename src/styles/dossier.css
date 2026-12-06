@@ -338,6 +338,54 @@
   white-space: nowrap;
 }
 
+/* 多线路延迟的图例：一截与折线同色的短线 + 线路名 + 平均延迟。
+ * 颜色写在 data-tone 上，不把 chartUtils 的 TONE_COLOR 拽进文书排版。 */
+.dossier-ping-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0 0 2px;
+}
+
+.dossier-ping-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+
+.dossier-ping-key i {
+  flex: none;
+  width: 12px;
+  height: 2px;
+  background: var(--brass);
+}
+
+.dossier-ping-key i[data-tone="ready"] {
+  background: var(--ready);
+}
+
+.dossier-ping-key i[data-tone="alert"] {
+  background: var(--alert);
+}
+
+.dossier-ping-name {
+  overflow: hidden;
+  max-width: 120px;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dossier-ping-key b {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
 .dossier-chart-state {
   min-width: 0;
 }

@@ -153,11 +153,14 @@ function DocSection({
 function ChartBlock({
   label,
   hint,
+  legend,
   wide,
   children,
 }: {
   label: string
   hint?: ReactNode
+  /** 序列图例（多线路延迟图用）：色键 + 线路名 + 平均值。 */
+  legend?: ReactNode
   wide?: boolean
   children: ReactNode
 }) {
@@ -167,6 +170,7 @@ function ChartBlock({
         <span className="label">{label}</span>
         {hint == null ? null : <span className="dossier-chart-hint tnum">{hint}</span>}
       </div>
+      {legend}
       {children}
     </div>
   )
@@ -219,74 +223,127 @@ function DossierHistoryBody({
   }
   const tipTitle = (index: number) => (points[index] ? historyTip(points[index].ts, range.hours) : "")
 
-  /* ── 线路延迟：优先设置里的线路，否则自动选平均延迟最低的一条 ── */
+  /* ── 线路延迟：最多 3 条。设置里的线路优先并按填写顺序；没配置就取平均延迟最低的 3 条 ── */
+  const PING_MAX_LINES = 3
+  const PING_TONES = ["brass", "ready", "alert"] as const
   const pingData = pingQuery.data
-  let pingTaskId: number | null = null
-  let pingLineName = ""
+  const pingPicks: Array<{ taskId: number; name: string }> = []
   let pingIssue: "none" | "no-lines" | "no-match" = "none"
   if (pingData && pingData.ping.length > 0) {
-    const probeEntries = Object.entries(pingData.probes)
+    const probes = Object.entries(pingData.probes)
+      .map(([key, name]) => ({ taskId: Number(key), name: name.trim() }))
+      .filter((probe) => Number.isFinite(probe.taskId) && probe.name !== "")
+    /* 每条线路的平均延迟：自动挑线用，也直接做图例里的读数。 */
+    const buckets = new Map<number, { sum: number; count: number }>()
+    for (const point of pingData.ping) {
+      if (point.latency == null || !Number.isFinite(point.latency)) continue
+      const bucket = buckets.get(point.task_id) ?? { sum: 0, count: 0 }
+      bucket.sum += point.latency
+      bucket.count += 1
+      buckets.set(point.task_id, bucket)
+    }
+    const averageOf = (taskId: number): number => {
+      const bucket = buckets.get(taskId)
+      return bucket && bucket.count > 0 ? bucket.sum / bucket.count : Number.POSITIVE_INFINITY
+    }
     const wanted = pingLines.map((line) => line.trim()).filter(Boolean)
-    if (probeEntries.length === 0) {
+    if (probes.length === 0) {
       pingIssue = "no-lines"
     } else if (wanted.length > 0) {
-      const matched = probeEntries.find(([, name]) => wanted.includes(name.trim()))
-      if (matched) {
-        pingTaskId = Number(matched[0])
-        pingLineName = matched[1]
-      } else {
-        pingIssue = "no-match"
-      }
-    } else {
-      const averages = new Map<number, { sum: number; count: number }>()
-      for (const point of pingData.ping) {
-        if (point.latency == null || !Number.isFinite(point.latency)) continue
-        const bucket = averages.get(point.task_id) ?? { sum: 0, count: 0 }
-        bucket.sum += point.latency
-        bucket.count += 1
-        averages.set(point.task_id, bucket)
-      }
-      let bestId: number | null = null
-      let bestAverage = Infinity
-      for (const [id, bucket] of averages) {
-        if (bucket.count <= 0) continue
-        const average = bucket.sum / bucket.count
-        if (average < bestAverage) {
-          bestAverage = average
-          bestId = id
+      for (const name of wanted) {
+        const hit = probes.find((probe) => probe.name === name)
+        if (hit && !pingPicks.some((pick) => pick.taskId === hit.taskId)) {
+          pingPicks.push(hit)
+          if (pingPicks.length >= PING_MAX_LINES) break
         }
       }
-      if (bestId == null) {
-        pingIssue = "no-lines"
-      } else {
-        pingTaskId = bestId
-        pingLineName = pingData.probes[String(bestId)] ?? `线路 ${bestId}`
-      }
+      if (pingPicks.length === 0) pingIssue = "no-match"
+    } else {
+      const ranked = [...probes].filter((probe) => Number.isFinite(averageOf(probe.taskId))).sort((a, b) => averageOf(a.taskId) - averageOf(b.taskId))
+      pingPicks.push(...ranked.slice(0, PING_MAX_LINES))
+      if (pingPicks.length === 0) pingIssue = "no-lines"
     }
   } else if (pingData) {
     pingIssue = "no-lines"
   }
 
-  const latencyPoints = pingData && pingTaskId != null ? pingData.ping.filter((point) => point.task_id === pingTaskId) : []
-  const latencyValues = latencyPoints.map((point) => (point.latency == null ? null : point.latency))
-  const latencyLabels = latencyPoints.map((point) => historyLabel(point.ts, range.hours))
-  const latencyAverage = (() => {
-    let sum = 0
-    let count = 0
-    for (const value of latencyValues) {
-      if (value == null || !Number.isFinite(value)) continue
-      sum += value
-      count += 1
+  /*
+   * 时刻轴取所选线路的并集：hub 正常按同一批桶返回（实测 9 条线路 61 个 ts 完全相同），
+   * 某条线路在某个时刻丢包 / 缺读数就是 null —— 折线图会在这里断开，而不是连成假趋势。
+   */
+  const pingChart = (() => {
+    if (!pingData || pingPicks.length === 0) return null
+    const ids = new Set(pingPicks.map((pick) => pick.taskId))
+    const times: number[] = []
+    const seen = new Set<number>()
+    for (const point of pingData.ping) {
+      if (!ids.has(point.task_id) || !Number.isFinite(point.ts) || seen.has(point.ts)) continue
+      seen.add(point.ts)
+      times.push(point.ts)
     }
-    return count > 0 ? sum / count : null
+    if (times.length === 0) return null
+    times.sort((a, b) => a - b)
+    const byTask = new Map<number, Map<number, number | null>>()
+    for (const pick of pingPicks) byTask.set(pick.taskId, new Map())
+    for (const point of pingData.ping) {
+      const slot = byTask.get(point.task_id)
+      if (slot) slot.set(point.ts, point.latency == null || !Number.isFinite(point.latency) ? null : point.latency)
+    }
+    const lines = pingPicks.map((pick) => {
+      const slot = byTask.get(pick.taskId)
+      const values = times.map((ts) => slot?.get(ts) ?? null)
+      let sum = 0
+      let count = 0
+      for (const value of values) {
+        if (value == null) continue
+        sum += value
+        count += 1
+      }
+      return { ...pick, values, average: count > 0 ? sum / count : null }
+    })
+    return { times, lines }
   })()
 
+  /*
+   * 延迟图的 y 轴要贴着数据：LineChart 默认的 niceMax（1/2/5×10ⁿ）会把 27–52ms 画到
+   * 0–100 的轴里，三条线挤在下半张图上，差的 5ms 只占 5px。这里按数据量级取刻度
+   * （5 / 10 / 25 / 100ms 一档），再留 8% 余量，三条线的间距才看得出来。
+   */
+  const pingAxisMax = (() => {
+    let peak = 0
+    for (const line of pingChart?.lines ?? []) {
+      for (const value of line.values) if (value != null && Number.isFinite(value) && value > peak) peak = value
+    }
+    if (!(peak > 0)) return undefined
+    const step = peak <= 20 ? 5 : peak <= 60 ? 10 : peak <= 150 ? 25 : peak <= 600 ? 100 : 250
+    return Math.ceil((peak * 1.08) / step) * step
+  })()
+
+  const pingAverages = (pingChart?.lines ?? [])
+    .map((line) => line.average)
+    .filter((average): average is number => average != null && Number.isFinite(average))
+  const pingHint =
+    pingAverages.length === 0
+      ? undefined
+      : pingAverages.length === 1
+        ? `平均 ${pingAverages[0].toFixed(0)} ms`
+        : `各线均值 ${Math.min(...pingAverages).toFixed(0)}–${Math.max(...pingAverages).toFixed(0)} ms`
+
+  const pingLegend =
+    pingChart && pingChart.lines.length > 0 ? (
+      <div className="dossier-ping-legend">
+        {pingChart.lines.map((line, index) => (
+          <span className="dossier-ping-key" key={line.taskId}>
+            <i aria-hidden="true" data-tone={PING_TONES[index]} />
+            <span className="dossier-ping-name">{line.name}</span>
+            <b className="tnum">{line.average == null ? "—" : `${line.average.toFixed(0)} ms`}</b>
+          </span>
+        ))}
+      </div>
+    ) : null
+
   const pingBlock = (
-    <ChartBlock
-      label={pingLineName ? `线路延迟 · ${pingLineName}` : "线路延迟"}
-      wide
-      hint={latencyAverage == null ? undefined : `平均 ${latencyAverage.toFixed(0)} ms`}
-    >
+    <ChartBlock label="线路延迟" wide legend={pingLegend} hint={pingHint}>
       {pingQuery.loading && !pingQuery.data ? (
         <ChartSkeleton testId="dossier-chart" height={CHART_HEIGHT} label="调阅线路档案" />
       ) : pingQuery.error ? (
@@ -310,19 +367,27 @@ function DossierHistoryBody({
             hint={`主题设置里的线路名没有出现在本次 ping 档案里：${pingLines.join("、")}`}
           />
         </div>
-      ) : latencyValues.every((value) => value == null) ? (
+      ) : !pingChart || pingChart.lines.every((line) => line.values.every((value) => value == null)) ? (
         <div className="dossier-chart-state" data-testid="dossier-chart">
           <ChartEmpty title="无历史档案" hint="这个时间档里没有线路延迟读数。" />
         </div>
       ) : (
         <LineChart
-          labels={latencyLabels}
-          series={[{ label: pingLineName, values: latencyValues, tone: "brass", area: true }]}
+          labels={pingChart.times.map((ts) => historyLabel(ts, range.hours))}
+          series={pingChart.lines.map((line, index) => ({
+            label: line.name,
+            values: line.values,
+            tone: PING_TONES[index],
+            area: index === 0,
+          }))}
           height={CHART_HEIGHT}
+          max={pingAxisMax}
           format={(value) => `${value.toFixed(1)} ms`}
           formatAxis={(value) => `${Math.round(value)}`}
-          ariaLabel={`线路延迟历史曲线（${pingLineName}），${range.label}窗口。`}
-          tipTitle={(index) => (latencyPoints[index] ? historyTip(latencyPoints[index].ts, range.hours) : "")}
+          ariaLabel={`线路延迟历史曲线（${pingChart.lines
+            .map((line) => `${line.name} ${line.average == null ? "无读数" : `${line.average.toFixed(0)} 毫秒`}`)
+            .join("、")}），${range.label}窗口。`}
+          tipTitle={(index) => (pingChart.times[index] ? historyTip(pingChart.times[index], range.hours) : "")}
           testId="dossier-chart"
         />
       )}
