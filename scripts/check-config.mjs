@@ -570,7 +570,7 @@ for (const rel of [".github/workflows/ci.yml", ".github/workflows/release.yml"])
   if (rel.endsWith("ci.yml") && !text.includes("npm run verify")) warn("ci.yml 内容", "没出现 `npm run verify`（CI 应只记一个入口）")
   if (rel.endsWith("release.yml")) {
     if (!text.includes("npm run package")) warn("release.yml 内容", "没出现 `npm run package`")
-    if (!/(RELEASE_NOTES|generate-notes)/u.test(text)) warn("release.yml 内容", "发布说明既没引用 RELEASE_NOTES-<tag>.md，也没开 --generate-notes")
+    if (!/(RELEASE_NOTES|notes-file|generate-notes)/u.test(text)) warn("release.yml 内容", "没看到发布说明的来路（RELEASE_NOTES-<tag>.md / --notes-file）")
     if (!/(=~|\^\d|X\.Y\.Z)/u.test(text)) warn("release.yml 内容", "没看到 tag 形如 X.Y.Z 的校验")
   }
 }

@@ -19,6 +19,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 发布说明按提交记录生成，需要完整历史与历史 tag（git describe）。
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -60,7 +63,7 @@ jobs:
           if [[ -n "$notes" ]]; then
             echo "发布 $tag（版本 $version），说明文件 $notes"
           else
-            echo "发布 $tag（版本 $version），说明由 GitHub 按提交记录生成"
+            echo "发布 $tag（版本 $version），说明按提交记录生成"
           fi
 
       # npm run package = build + check + budget + scripts/package.mjs
@@ -84,12 +87,28 @@ jobs:
           NOTES: ${{ steps.meta.outputs.notes }}
         run: |
           set -euo pipefail
-          # 有手写说明就用它，否则交给 GitHub 按提交记录生成。
-          # 用参数数组：空的 --notes-file "" 会被 gh 当成文件名而失败。
-          args=(release create "$TAG" --title "COMMANDER $TAG")
-          if [[ -n "$NOTES" ]]; then
-            args+=(--notes-file "$NOTES")
-          else
-            args+=(--generate-notes)
+          # 有手写说明就用它；没有就按提交记录生成。
+          # 不用 gh --generate-notes：它只收合并进来的 PR，本仓库是直接推 main，
+          # 生成出来只有一个 compare 链接（2.0.5 实测），不如自己写 changelog。
+          notes_file="$NOTES"
+          if [[ -z "$notes_file" ]]; then
+            notes_file=release-notes.md
+            prev="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+            {
+              echo "## 变更"
+              echo
+              if [[ -n "$prev" ]]; then
+                # 排除版本号提交本身：发布说明里再列一次「chore(release): 2.0.5」没有信息量。
+                git log --pretty='- %s（%h）' --invert-grep --grep='^chore(release)' "${prev}..${TAG}"
+                echo
+                echo "**完整差异**：https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${TAG}"
+              else
+                git log --pretty='- %s（%h）' -20 "${TAG}"
+              fi
+            } > "$notes_file"
           fi
-          gh "${args[@]}" release/theme.tar.gz release/theme.tar.gz.sha256
+          gh release create "$TAG" \
+            --title "COMMANDER $TAG" \
+            --notes-file "$notes_file" \
+            release/theme.tar.gz \
+            release/theme.tar.gz.sha256
