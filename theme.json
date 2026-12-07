@@ -2,7 +2,7 @@
   "name": "Commander",
   "short": "commander",
   "description": "极简探针（Monitor）的战情指挥所主题：世界沙盘上的阵地图钉、值更日志、点名仪式、编成/花名册/战报与单机档案，夜战与晨图两套皮肤。",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "author": "akanotanin",
   "url": "https://github.com/akanotanin/monitor-theme-commander",
   "config": [
