@@ -234,7 +234,7 @@ export function LineChart({
             {tickIndexes.map((index) => (
               <text
                 key={`x-${index}`}
-                className="chart-axis-text"
+                className="chart-axis-text chart-axis-x"
                 x={xAt(index)}
                 y={height - 4}
                 textAnchor={index === 0 ? "start" : index === count - 1 ? "end" : "middle"}

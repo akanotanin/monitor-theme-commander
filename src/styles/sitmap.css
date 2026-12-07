@@ -67,6 +67,25 @@
   min-width: 0;
 }
 
+/* 战区 chips 与告警筛选包成一组：窄屏时整组落到第二行，告警钉在滚动区外。 */
+.command-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.command-filters .command-groups,
+.command-filters .command-alert {
+  order: 0;
+}
+
+.view-toolbar .command-filters .command-groups,
+.view-toolbar .command-filters .command-alert {
+  order: 0;
+}
+
 .command-groups::-webkit-scrollbar {
   display: none;
 }
@@ -229,6 +248,23 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+/* 标签引线：只画在“标签离针 >40px”的那几枚上，压在底图之上、图钉之下。
+ * 颜色走 --map-label，默认半透明；不参与避让，也不改标签尺寸。
+ * 窄屏只给中枢/选中标签画线（其余标签的 side=none，不会生成引线）。 */
+.pin-leaders {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.pin-leaders line {
+  stroke: var(--map-label);
+  stroke-width: 1;
+  opacity: 0.6;
 }
 
 /* 桌上的四角刻度 */
@@ -756,14 +792,15 @@
   max-width: 168px;
 }
 
-/* 标签摆向：图钉在左边就摆右边，在右边就摆左边；同国集群奇偶交替，避免两枚标签叠在一起。 */
+/* 标签摆向：图钉在左边就摆右边，在右边就摆左边；同国集群奇偶交替，避免两枚标签叠在一起。
+ * 26px = 图钉框宽度：标签从图钉右缘开始，不会压住图钉头；算法里的 point.x + 13 与此对齐。 */
 .pin[data-side="right"] .pin-tag {
   /* --tag-dx 由 tagPlacements 给出：同一行的标签左右错开用，默认 0。 */
-  left: calc(13px + var(--tag-dx, 0px));
+  left: calc(26px + var(--tag-dx, 0px));
 }
 
 .pin[data-side="left"] .pin-tag {
-  right: calc(13px + var(--tag-dx, 0px));
+  right: calc(26px + var(--tag-dx, 0px));
 }
 
 .pin[data-side="center"] .pin-tag {

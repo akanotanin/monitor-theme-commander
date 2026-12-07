@@ -1,8 +1,8 @@
 /**
  * 单机档案（DOSSIER）—— 一张盖过章的战区文件。
  *
- * 结构：抬头（DOSSIER / 编号 / CLASSIFIED / 状态章）+ 六节文书（身份 / 服役记录 /
- * 实时读数 / 历史曲线 / 备注 / 账单）+ 底部动作。抽屉用现成的 Sheet（焦点陷阱、
+ * 结构：抬头（DOSSIER / 编号 / CLASSIFIED / 状态章）+ 六节文书（身份 / 实时读数 /
+ * 历史曲线 / 服役记录 / 备注 / 账单）+ 底部动作。抽屉用现成的 Sheet（焦点陷阱、
  * Esc、遮罩关闭都是它的职责），这里只负责文书排版与真实数据。
  *
  * 历史曲线：rangesFor(history_days) 生成时间档（默认 24h），四张自绘 LineChart
@@ -11,14 +11,14 @@
  */
 import { useMemo, useState } from "react"
 import type { ReactNode } from "react"
-import { ChartEmpty, ChartSkeleton } from "../components/charts/ChartFrame.tsx"
+import { ChartEmpty, ChartLegend, ChartSkeleton } from "../components/charts/ChartFrame.tsx"
 import { LineChart } from "../components/charts/LineChart.tsx"
 import { Meter } from "../components/Meter.tsx"
 import { Ring } from "../components/Ring.tsx"
 import { Seal, type SealTone } from "../components/Seal.tsx"
 import { Sheet } from "../components/Sheet.tsx"
 import { RegionTag, StatusTag } from "../components/StatusTag.tsx"
-import { Target } from "../components/icons.tsx"
+import { Chevron, Target } from "../components/icons.tsx"
 import { COUNTRIES } from "../data/countries.ts"
 import { offlineSeconds } from "../lib/api.ts"
 import { cx } from "../lib/cx.ts"
@@ -130,11 +130,14 @@ function DocSection({
   index,
   kicker,
   title,
+  action,
   children,
 }: {
   index: string
   kicker: string
   title: string
+  /** 标题右侧的操作（如服役记录的展开/收起）。 */
+  action?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -144,6 +147,7 @@ function DocSection({
           {index} · {kicker}
         </span>
         <h3 className="doc-section-title doc">{title}</h3>
+        {action ? <div className="doc-section-action">{action}</div> : null}
       </header>
       {children}
     </section>
@@ -153,12 +157,15 @@ function DocSection({
 function ChartBlock({
   label,
   hint,
+  inlineLegend,
   legend,
   wide,
   children,
 }: {
   label: string
   hint?: ReactNode
+  /** 标题行里的小图例（多线网络图用）。 */
+  inlineLegend?: ReactNode
   /** 序列图例（多线路延迟图用）：色键 + 线路名 + 平均值。 */
   legend?: ReactNode
   wide?: boolean
@@ -168,6 +175,7 @@ function ChartBlock({
     <div className={cx("dossier-chart-block", wide && "dossier-chart-wide")}>
       <div className="dossier-chart-head">
         <span className="label">{label}</span>
+        {inlineLegend ? <div className="dossier-chart-inline-legend">{inlineLegend}</div> : null}
         {hint == null ? null : <span className="dossier-chart-hint tnum">{hint}</span>}
       </div>
       {legend}
@@ -477,7 +485,18 @@ function DossierHistoryBody({
         />
       </ChartBlock>
 
-      <ChartBlock label="网络速率" hint={lastPoint ? `↓ ${fmtRate(lastPoint.net_rx, base)}` : undefined}>
+      <ChartBlock
+        label="网络速率"
+        hint={lastPoint ? `↓ ${fmtRate(lastPoint.net_rx, base)}` : undefined}
+        inlineLegend={
+          <ChartLegend
+            items={[
+              { label: "下行 RX", tone: "ready", shape: "block" },
+              { label: "上行 TX", tone: "brass", shape: "line" },
+            ]}
+          />
+        }
+      >
         <LineChart
           labels={labels}
           series={[
@@ -486,7 +505,7 @@ function DossierHistoryBody({
           ]}
           height={CHART_HEIGHT}
           format={(value) => fmtRate(value, base)}
-          formatAxis={(value) => fmtBytes(value, base, 1).replace(" ", "")}
+          formatAxis={(value) => `${fmtBytes(value, base, 1).replace(" ", "")}/s`}
           ariaLabel={`网络速率历史曲线，${range.label}窗口，下行峰值 ${fmtRate(peak(rxValues), base)}，上行峰值 ${fmtRate(peak(txValues), base)}。`}
           tipTitle={tipTitle}
           testId="dossier-chart"
@@ -507,7 +526,7 @@ function DossierHistory({ node, historyDays, pingLines }: { node: Node; historyD
   const active = ranges.find((range) => range.id === rangeId) ?? ranges[ranges.length - 1]
 
   return (
-    <DocSection index="04" kicker="HISTORY" title="历史曲线">
+    <DocSection index="03" kicker="HISTORY" title="历史曲线">
       <div className="dossier-range">
         <div className="range-tabs" role="group" aria-label="历史时间档">
           {ranges.map((range) => (
@@ -558,6 +577,8 @@ function DossierSheet({
   const offline = offlineSeconds(node)
   const expires = expiresInDays(node)
   const quota = trafficRatio(node)
+  /** 服役记录默认收起：静态规格低频查看，把首屏让给实时读数与历史曲线。 */
+  const [serviceOpen, setServiceOpen] = useState(false)
   const quotaValue = quota == null ? null : Math.min(100, quota)
   const quotaText = quota == null ? "不限" : `${quota.toFixed(1)}%`
   const quotaHint =
@@ -603,6 +624,16 @@ function DossierSheet({
     serviceRows.push({ label: "主机名", value: node.hostname || "—" })
     serviceRows.push({ label: "IP 地址", value: node.ip || "—" })
   }
+  /** 收起时的一行摘要：留住最常用的识别信息，不让「折叠」变成「隐藏」。 */
+  const serviceSummary = [
+    node.os || "—",
+    node.kernel || "—",
+    node.arch || "—",
+    node.cpu_cores > 0 ? `${node.cpu_cores} 核` : null,
+    fmtBytes(node.metrics?.mem_total ?? node.mem_total),
+  ]
+    .filter(Boolean)
+    .join(" · ")
 
   const billingRows: Array<{ label: string; value: ReactNode }> = [
     {
@@ -689,19 +720,8 @@ function DossierSheet({
             </div>
           </DocSection>
 
-          {/* 02 服役记录 */}
-          <DocSection index="02" kicker="SERVICE RECORD" title="服役记录">
-            <dl className="doc-list">
-              {serviceRows.map((row) => (
-                <DocRow key={row.label} label={row.label}>
-                  {row.value}
-                </DocRow>
-              ))}
-            </dl>
-          </DocSection>
-
-          {/* 03 实时读数 */}
-          <DocSection index="03" kicker="LIVE READOUT" title="实时读数">
+          {/* 02 实时读数 */}
+          <DocSection index="02" kicker="LIVE READOUT" title="实时读数">
             <div className="dossier-live">
               <div className="dossier-meters">
                 <Meter label="CPU" value={ratios.cpu} />
@@ -743,8 +763,42 @@ function DossierSheet({
             </div>
           </DocSection>
 
-          {/* 04 历史曲线 */}
+          {/* 03 历史曲线 */}
           <DossierHistory node={node} historyDays={historyDays} pingLines={pingLines} />
+
+          {/* 04 服役记录：静态规格，默认收起；展开状态不写回，档案重开回到收起 */}
+          <DocSection
+            index="04"
+            kicker="SERVICE RECORD"
+            title="服役记录"
+            action={
+              <button
+                type="button"
+                className="doc-section-toggle"
+                aria-expanded={serviceOpen}
+                aria-controls="dossier-service"
+                aria-label={serviceOpen ? "收起服役记录" : "展开服役记录"}
+                title={serviceOpen ? "收起服役记录" : "展开服役记录"}
+                onClick={() => setServiceOpen((open) => !open)}
+              >
+                <Chevron dir={serviceOpen ? "up" : "down"} size={14} />
+              </button>
+            }
+          >
+            {serviceOpen ? (
+              <dl id="dossier-service" className="doc-list">
+                {serviceRows.map((row) => (
+                  <DocRow key={row.label} label={row.label}>
+                    {row.value}
+                  </DocRow>
+                ))}
+              </dl>
+            ) : (
+              <p id="dossier-service" className="doc-list-summary tnum" title={serviceSummary}>
+                {serviceSummary}
+              </p>
+            )}
+          </DocSection>
 
           {/* 05 备注 */}
           <DocSection index="05" kicker="NOTES" title="备注">

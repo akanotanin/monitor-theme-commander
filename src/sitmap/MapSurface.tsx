@@ -13,7 +13,7 @@ import { Minus, Plus, Target } from "../components/icons.tsx"
 import { fmtClock } from "../lib/format.ts"
 import { kmPerPx, placeNodes, type MapView, type Point, type Size } from "../lib/projection.ts"
 import { cityOf } from "../lib/geocode.ts"
-import { STATUS_LABEL } from "../lib/status.ts"
+import { STATUS_LABEL, readinessOf, unitStatus } from "../lib/status.ts"
 import type { Node } from "../lib/types.ts"
 import type { MapViewHandlers } from "./useMapView.ts"
 
@@ -177,7 +177,8 @@ export function MapSurface({
   const unplotted = placedBase.unplotted
 
   // 标签排布：贪心避让。先占住所有图钉本体，再为每枚图钉依次试「右/左/右错位/左错位/上方」，
-  // 第一个不与已有标签或图钉相交、且不出地图边界的位置就采用；都没位置就摆上方（允许重叠）。
+  // 第一个不与已有标签或图钉相交、且不出地图边界的位置就采用；都没位置时不硬摆
+  // （悬停/选中仍会展开），避免把标签压到别人身上。
   // 这样欧洲/东亚那种同国或邻国扎堆的集群也不会糊成一团。
   const tagPlacements = useMemo(() => {
     type Side = "left" | "right" | "center" | "none"
@@ -199,18 +200,39 @@ export function MapSurface({
      * 与标签实际可用的 scrollWidth 会差 20px，留 24px 兜住这个差。
      */
     const MARGIN_X = 24
-    const result = new Map<number, { side: Side; offset: number; dx: number }>()
+    /** 标签矩形（估算值，用于避让与引线落点）。 */
+    type Rect = { x: number; y: number; w: number; h: number }
+    const result = new Map<number, { side: Side; offset: number; dx: number; rect?: Rect }>()
     if (size.w <= 0) return result
-    const estimate = (label: string): number => {
-      let width = 12
-      for (const char of label) width += /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/.test(char) ? 10.6 : 6.3
+    const estimate = (node: Node): number => {
+      /**
+       * 标签宽度由**两行里更宽的那行**决定：呼号是 10.5px，状态副行是 8px。
+       * 只按呼号估算会低估 15~28px（实测“香港-03”估 53、真实 81），
+       * 结果就是算法认为两张标签没撞、浏览器里已经压上。两行都算，取 max。
+       */
+      const lineWidth = (text: string, zh: number, latin: number): number => {
+        let width = 12
+        for (const char of text) width += /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/.test(char) ? zh : latin
+        return width
+      }
+      const status = unitStatus(node)
+      const sub = hqId === node.id ? `中枢 · ${STATUS_LABEL[status]}` : `${STATUS_LABEL[status]} · 战备 ${readinessOf(node)}`
+      const width = Math.max(lineWidth(labelOf(node), 10.6, 6.3), lineWidth(sub, 8.2, 4.9))
       // 与 .pin-tag strong 的 max-width 一致：实际渲染会被截断，估算也必须截断，
       // 否则避让按 265px 算、实际只画 156px，白白让出一大片位置。
-      return Math.min(168, Math.ceil(width))
+      // 实测状态副行仍会比公式宽 4~7px（字距/字形差异），加 4px 安全边距；
+      // 820px 的 30 台样本原先有 4×12px 的擦边重叠，加 4px 后归零。
+      return Math.min(168, Math.ceil(width) + 4)
     }
-    type Rect = { x: number; y: number; w: number; h: number }
-    const occupied: Rect[] = []
-    const hits = (a: Rect, b: Rect): boolean => a.x < b.x + b.w + GAP && a.x + a.w + GAP > b.x && a.y < b.y + b.h + GAP && a.y + a.h + GAP > b.y
+    type Obstacle = Rect & { gap?: number }
+    const occupied: Obstacle[] = []
+    /**
+     * 图钉障碍与标签障碍的间距规则不同：
+     * - 标签之间留 GAP（8px），两张纸不能贴脸；
+     * - 图钉只要求“不压住”，gap=0。若图钉也吃 8px，第一档贴针候选
+     *   （标签左缘距图钉障碍 5px）会被永远拒掉，所有标签被推到 dx=96。
+     */
+    const hits = (a: Rect, b: Rect, gap = GAP): boolean => a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y
     const candidates: Array<{ side: Side; offset: number; dx: number }> = []
     /*
      * 档位步长必须 ≥ TAG_HEIGHT（32），不能是 16。
@@ -245,7 +267,7 @@ export function MapSurface({
         }
       }
     }
-    // 都摆不下时压在正上方（允许与已有内容重叠，总比飞出去好）。
+    // 都摆不下时不硬摆：隐藏常驻标签，悬停/选中仍会展开。
     candidates.push({ side: "center", offset: 0, dx: 0 })
     const ordered = [...nodes].sort((a, b) => {
       const pa = placed.get(a.id)
@@ -265,7 +287,17 @@ export function MapSurface({
      */
     const citySeen = new Set<string>()
     const showLabel = new Set<number>()
+    /**
+     * 窄屏（≤700px）CSS 只显示「指挥中枢 / 选中」两种标签；其余标签虽然被 CSS 隐藏，
+     * 但如果仍参与避让，会把这些唯一的标签挤到无位置可放。这里让预算与 CSS 口径一致：
+     * 手机只给中枢与选中项排标签，其余留空（悬停仍会展开）。
+     */
+    const compact = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches
     for (const node of ordered) {
+      if (compact) {
+        if (node.id === hqId || node.id === selectedId) showLabel.add(node.id)
+        continue
+      }
       const city = cityOf(node.name ?? "", node.country ?? "")
       const key = city ? `c:${city.lat},${city.lon}` : `n:${node.id}`
       // 认不出城市的机器互不相干，一律给标签（它们本来就散落在国家中心附近）。
@@ -274,10 +306,15 @@ export function MapSurface({
         if (city !== null) citySeen.add(key)
       }
     }
+    /**
+     * 窄屏只有中枢/选中标签会显示，先把“正上方”试一次：
+     * 视野里只有一两张纸时，摆在针上方比被推到 400px 外的横向档更可读。
+     */
+    const orderedCandidates = compact ? [{ side: "center" as const, offset: 0, dx: 0 }, ...candidates] : candidates
     for (const node of ordered) {
       const point = placed.get(node.id)
       if (!point) continue
-      occupied.push({ x: point.x - 8, y: point.y - 30, w: 16, h: 32 })
+      occupied.push({ x: point.x - 8, y: point.y - 30, w: 16, h: 32, gap: 0 })
     }
     for (const node of ordered) {
       const point = placed.get(node.id)
@@ -287,9 +324,9 @@ export function MapSurface({
         result.set(node.id, { side: "none", offset: 0, dx: 0 })
         continue
       }
-      const width = estimate(labelOf(node))
-      let chosen: { side: Side; offset: number; dx: number } = { side: "center", offset: 0, dx: 0 }
-      for (const candidate of candidates) {
+      const width = estimate(node)
+      let chosen: { side: Side; offset: number; dx: number; rect: Rect } | null = null
+      for (const candidate of orderedCandidates) {
         const rect: Rect =
           candidate.side === "center"
             ? { x: point.x - width / 2, y: point.y - 32 - TAG_HEIGHT + 2, w: width, h: TAG_HEIGHT }
@@ -317,31 +354,35 @@ export function MapSurface({
         const inBounds =
           rect.x > 4 && rect.x + rect.w < size.w - MARGIN_X && rect.y > 2 && rect.y + rect.h < size.h - 4
         if (!inBounds) continue
-        if (occupied.some((area) => hits(area, rect))) continue
+        if (occupied.some((area) => hits(area, rect, area.gap ?? GAP))) continue
         occupied.push(rect)
-        chosen = candidate
+        chosen = { ...candidate, rect }
         break
       }
       /*
-       * 兜底：所有候选位置都摆不下时 `chosen` 停在初值 center，而它**绕过上面的
-       * inBounds 检查** —— 实测 1440px 下首尔标签就是这样跑到地图右边界外 20px
-       * （x 1026–1107，而可用宽度只有 1066），被 `overflow: hidden` 裁掉半张。
-       *
-       * 夹取必须改成 right/left 分支而不是继续用 center：center 的 CSS 是
-       * `left: 50%; transform: translateX(-50%)`，--tag-dx 在它上面不生效。
-       * 宁可压在别人身上，也不能被裁掉。
+       * 全部候选都摆不下：不常驻标签（data-show=false，悬停/选中仍会展开），
+       * 比压在别的标签上或飞出地图更好读。这一步也让 30 台机群的“兜底重叠”归零。
+       */
+      if (!chosen) {
+        result.set(node.id, { side: "none", offset: 0, dx: 0 })
+        continue
+      }
+      /*
+       * center 候选是唯一允许“摆到图钉上方”的位置；它已经过 inBounds 检查。
+       * 若居中被右边界夹取，切到 right 分支（center 的 CSS 用 translateX(-50%)，
+       * --tag-dx 在它上面不生效），并把 rect 一起改到夹取后的位置，供引线使用。
        */
       if (chosen.side === "center") {
         const centered = point.x - width / 2
         const clamped = Math.max(MARGIN_X, Math.min(size.w - MARGIN_X - width, centered))
         if (clamped !== centered) {
-          chosen = { side: "right", offset: 0, dx: clamped - (point.x + 13) }
+          chosen = { side: "right", offset: 0, dx: clamped - (point.x + 13), rect: { ...chosen.rect, x: clamped } }
         }
       }
       result.set(node.id, chosen)
     }
     return result
-  }, [nodes, placed, size.w, labelOf])
+  }, [nodes, placed, size.w, size.h, labelOf, hqId, selectedId])
 
   const unplottedNodes = useMemo(() => {
     if (unplotted.length === 0) return []
@@ -353,6 +394,27 @@ export function MapSurface({
   const syncClock = fmtClock(new Date(syncAt || Date.now()))
   const pins = nodes.filter((node) => placed.has(node.id))
 
+  /*
+   * 标签引线：标签被避让推到 40px 之外时，画一条从图钉头到标签最近边的细线。
+   * 不参与排布、不改任何视觉尺寸；窄屏只有中枢/选中标签会生成引线。
+   */
+  const tagLeaders = useMemo(() => {
+    const leaders: Array<{ id: number; x1: number; y1: number; x2: number; y2: number }> = []
+    for (const node of nodes) {
+      const point = placed.get(node.id)
+      const tag = tagPlacements.get(node.id)
+      if (!point || !tag?.rect || tag.side === "none") continue
+      const cx = point.x
+      const cy = point.y - 16
+      const rect = tag.rect
+      const ex = Math.max(rect.x, Math.min(cx, rect.x + rect.w))
+      const ey = Math.max(rect.y, Math.min(cy, rect.y + rect.h))
+      if (Math.hypot(ex - cx, ey - cy) < 40) continue
+      leaders.push({ id: node.id, x1: cx, y1: cy, x2: ex, y2: ey })
+    }
+    return leaders
+  }, [nodes, placed, tagPlacements])
+
   return (
     <div className="map-table" data-testid="map-table" ref={hostRef} data-dragging={dragging ? "true" : undefined} role="region" aria-label="作战沙盘">
       <div className="map-surface" ref={stageRef} {...handlers} aria-label="作战沙盘：拖拽平移、滚轮或双指缩放、方向键平移、加减号缩放">
@@ -360,6 +422,13 @@ export function MapSurface({
         {/* 桌面的灯光与阴影：让底图看起来是铺在桌上的纸/沙盘，而不是一块屏幕 */}
         <div className="map-light" aria-hidden="true" />
         <Links nodes={nodes} placed={placed} hqId={hqId} selectedId={selectedId} />
+        {tagLeaders.length > 0 ? (
+          <svg className="pin-leaders" width={size.w} height={size.h} aria-hidden="true">
+            {tagLeaders.map((line) => (
+              <line key={line.id} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} />
+            ))}
+          </svg>
+        ) : null}
         <div className="map-pins">
           {pins.map((node) => {
             const point = placed.get(node.id)

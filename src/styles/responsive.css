@@ -592,4 +592,112 @@
     inset: -10px 0;
     pointer-events: auto;
   }
+
+  .doc-section-toggle {
+    position: relative;
+  }
+
+  .doc-section-toggle::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+    pointer-events: auto;
+  }
+}
+
+/* ─────────────────── ≤560px：命令条压成两行 ───────────────────
+ * 第一行搜索 + 动作，第二行“战区 chips（横向滚动）+ 告警筛选”。
+ * 这样手机首屏的地图不再被 3 行命令条挤到 258px，告警筛选也不会被推出屏外。 */
+@media (max-width: 560px) {
+  .command-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .command-search {
+    order: 1;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .command-actions {
+    order: 1;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .command-filters {
+    order: 2;
+    display: flex;
+    flex: 1 1 100%;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .command-filters .command-groups {
+    order: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    row-gap: 0;
+  }
+
+  .command-filters .command-alert {
+    order: 0;
+    flex: 0 0 auto;
+  }
+
+  .view-toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .view-toolbar .command-search {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .view-toolbar .command-filters {
+    order: 2;
+    flex: 1 1 100%;
+  }
+
+  .view-toolbar .view-toolbar-meta {
+    display: none;
+  }
+
+  .view-toolbar .command-filters .command-groups,
+  .view-toolbar .command-filters .command-alert {
+    order: 0;
+  }
+}
+
+/* 561–820：沙盘命令条也压成两行（搜索 + 动作 / 筛选），
+ * 原来的三行（动作 / 筛选 / 搜索）会把地图压到 251px。 */
+@media (min-width: 561px) and (max-width: 820px) {
+  .command-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .command-search {
+    order: 1;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .command-actions {
+    order: 1;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .command-filters {
+    order: 2;
+    flex: 1 1 100%;
+  }
 }

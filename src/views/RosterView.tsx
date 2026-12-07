@@ -340,7 +340,8 @@ export function RosterView({
   return (
     <div className="roster-view view-frame" data-testid="view-roster">
       <div className="view-toolbar" data-testid="roster-toolbar">
-        <div className="command-groups" role="group" aria-label="按战区筛选">
+        <div className="command-filters">
+          <div className="command-groups" role="group" aria-label="按战区筛选">
           <button
             type="button"
             className="chip"
@@ -367,16 +368,19 @@ export function RosterView({
               </button>
             )
           })}
-          <button
-            type="button"
-            className="chip"
-            data-tone={alertCount > 0 ? "alert" : undefined}
-            aria-pressed={onlyAlerts}
-            onClick={onOnlyAlerts}
-          >
-            <i className="view-alert-dot" aria-hidden="true" />
-            只看异常 <span className="chip-count tnum">{String(alertCount).padStart(2, "0")}</span>
-          </button>
+        </div>
+
+        {/* 告警筛选钉在滚动区外：窄屏上战区 chip 会把它推出屏外。 */}
+        <button
+          type="button"
+          className="chip command-alert"
+          data-tone={alertCount > 0 ? "alert" : undefined}
+          aria-pressed={onlyAlerts}
+          onClick={onOnlyAlerts}
+        >
+          <i className="view-alert-dot" aria-hidden="true" />
+          只看异常 <span className="chip-count tnum">{String(alertCount).padStart(2, "0")}</span>
+        </button>
         </div>
 
         <label className="field command-search">

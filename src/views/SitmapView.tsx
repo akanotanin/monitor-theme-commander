@@ -120,7 +120,8 @@ export function SitmapView({
     <div className="sitmap-view" data-testid="view-sitmap">
       <div className="sitmap-main">
         <div className="command-bar" data-testid="command-bar">
-          <div className="command-groups" role="group" aria-label="按战区筛选">
+          <div className="command-filters">
+            <div className="command-groups" role="group" aria-label="按战区筛选">
             <button
               type="button"
               className="chip"
@@ -144,10 +145,19 @@ export function SitmapView({
                 <span className="chip-count tnum">{String(group.total).padStart(2, "0")}</span>
               </button>
             ))}
-            <button type="button" className="chip" data-tone={alertChip > 0 ? "alert" : undefined} aria-pressed={onlyAlerts} onClick={onOnlyAlerts}>
-              <AlertTriangle size={11} />
-              只看异常 <span className="chip-count tnum">{String(alertChip).padStart(2, "0")}</span>
-            </button>
+          </div>
+
+          {/* 告警筛选钉在滚动区外：窄屏上 5 个战区 chip 会把它推出屏外。 */}
+          <button
+            type="button"
+            className="chip command-alert"
+            data-tone={alertChip > 0 ? "alert" : undefined}
+            aria-pressed={onlyAlerts}
+            onClick={onOnlyAlerts}
+          >
+            <AlertTriangle size={11} />
+            只看异常 <span className="chip-count tnum">{String(alertChip).padStart(2, "0")}</span>
+          </button>
           </div>
 
           <label className="field command-search">

@@ -86,6 +86,42 @@
   margin-bottom: 9px;
 }
 
+/* 标题右侧的展开/收起：只留一个箭头，热区足、不抢标题。 */
+.doc-section-action {
+  margin-left: auto;
+  align-self: center;
+}
+
+.doc-section-toggle {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.doc-section-toggle:hover,
+.doc-section-toggle:focus-visible {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+
+/* 服役记录收起时的一行摘要：保留系统/内核/架构/核心/内存。 */
+.doc-list-summary {
+  overflow: hidden;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .doc-section-head .kicker {
   color: var(--brass);
   letter-spacing: 0.16em;
@@ -320,7 +356,7 @@
 .dossier-chart-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   margin-bottom: 3px;
 }
@@ -329,8 +365,25 @@
   color: var(--ink-2);
 }
 
+/* 网络图标题行里的迷你图例：不额外占一行，两条线不用来回对下面的色块。 */
+.dossier-chart-inline-legend {
+  min-width: 0;
+}
+
+.dossier-chart-inline-legend .chart-legend {
+  padding: 0;
+  gap: 3px 9px;
+}
+
+.dossier-chart-inline-legend .chart-legend-item {
+  gap: 4px;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
 .dossier-chart-hint {
   overflow: hidden;
+  margin-left: auto;
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--ink-3);
@@ -550,6 +603,15 @@
 
   .doc-row dt {
     width: 4.6em;
+  }
+}
+
+/* 桌面 2×2 时，上排两张图不再各画一遍时间轴：同一组刻度在下排（磁盘/网络）已有，
+ * 四张图重复 12 个相同标签只会增加噪声。手机一列排布时保留每张图的 x 轴。 */
+@media (min-width: 621px) {
+  .dossier-charts .dossier-chart-block:nth-child(1) .chart-axis-x,
+  .dossier-charts .dossier-chart-block:nth-child(2) .chart-axis-x {
+    display: none;
   }
 }
 

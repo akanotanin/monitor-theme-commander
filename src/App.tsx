@@ -314,9 +314,17 @@ export default function App() {
         setView(VIEWS[digit - 1].id)
         return
       }
-      if (event.key === "Enter" && selectedId != null) {
-        event.preventDefault()
-        openDossier(selectedId)
+      if (event.key === "Enter") {
+        /*
+         * 焦点在按钮/链接/输入上时，Enter 属于该控件（例如档案里的“展开服役记录”），
+         * 不能再被全局“打开选中阵地档案”的快捷键抢走。焦点在画布/页面时才走快捷键。
+         */
+        const target = event.target
+        if (target instanceof Element && target.closest("button, a[href], input, select, textarea, [contenteditable='true'], [role='button']")) return
+        if (selectedId != null) {
+          event.preventDefault()
+          openDossier(selectedId)
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown)

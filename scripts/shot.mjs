@@ -110,6 +110,7 @@ const opts = parseArgs(process.argv.slice(2))
 const useColor = (process.stdout.isTTY || process.env.FORCE_COLOR === "1" || process.env.FORCE_COLOR === "true") && !process.env.NO_COLOR
 const paint = (code) => (s) => (useColor ? `\u001b[${code}m${s}\u001b[0m` : s)
 const green = paint(32)
+const yellow = paint(33)
 const red = paint(31)
 const dim = paint(2)
 const bold = paint(1)
