@@ -19,7 +19,7 @@
     "shot": "node scripts/shot.mjs",
     "icons": "node tools/gen-icons.mjs",
     "world": "node scripts/gen-world.mjs",
-    "package": "npm run build && npm run check && npm run budget && node scripts/package.mjs",
+    "package": "npm run build && npm run check && npm run budget && node scripts/check-dist-comments.mjs && node scripts/package.mjs",
     "verify": "node scripts/verify.mjs",
     "poster": "node tools/poster/render.mjs"
   },
